@@ -1,0 +1,120 @@
+name: ISO de Ubuntu MATE con la suite
+
+# Construye la ISO de Ubuntu MATE con la suite ya instalada (README.md): Herrero, Director de
+# rol, 9000 tokens con FreeLLMAPI, Juegos Reunidos, Oficina, LangGraph Chat y Programador (CodeForge)
+# y la publica, troceada en partes de 1,9 GB (límite de GitHub: 2 GB por fichero), en la
+# release «iso-ubuntu-mate». Se lanza a mano desde la pestaña Actions.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión de Ubuntu MATE (p. ej. 24.04.5)"
+        type: string
+        default: "24.04.5"
+      director:
+        description: "Incluir Director de rol (≈1 GB más)"
+        type: boolean
+        default: true
+      publicar:
+        description: "Publicar en la release iso-ubuntu-mate (si no, solo se construye)"
+        type: boolean
+        default: true
+      nota:
+        description: "Corrección: qué cambia respecto a la ISO anterior (vacío = publicación normal)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Liberar disco (hacen falta ≈40 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift /usr/local/.ghcup "$AGENT_TOOLSDIRECTORY" \
+            /usr/local/share/powershell /usr/local/share/chromium /usr/lib/jvm /usr/lib/google-cloud-sdk \
+            /opt/microsoft /opt/google /usr/local/julia* /opt/az /usr/share/miniconda
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h /
+      - name: Herramientas
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xorriso squashfs-tools python3-pip cmake ninja-build g++ libvulkan-dev glslc spirv-headers
+      - name: Versiones que entran en la ISO
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/JosebaMuro/Herrero/releases/latest -q .tag_name > herrero-version.txt
+          gh api repos/JosebaMuro/Rol-master/releases/tags/linux-latest \
+            -q '.assets[] | select(.name == "DirectorDeRol-linux-x64.tar.gz") | .updated_at[0:10]' > director-fecha.txt
+          gh api repos/JosebaMuro/9000-tokens/releases/latest -q .tag_name > infinito-version.txt
+          gh api repos/JosebaMuro/Nexus-AI/releases/latest -q .tag_name > oficina-version.txt
+          gh api repos/JosebaMuro/langgraph-chat-ap/releases/latest -q .tag_name > langgraph-version.txt
+          gh api repos/JosebaMuro/juegos/releases/tags/linux-latest \
+            -q '.assets[] | select(.name == "juegos-linux.tar.gz") | .updated_at[0:10]' > juegos-fecha.txt
+          echo "Herrero $(cat herrero-version.txt) · Director de rol linux-latest del $(cat director-fecha.txt)"
+          echo "9000 tokens $(cat infinito-version.txt) · Oficina $(cat oficina-version.txt) · Juegos linux-latest del $(cat juegos-fecha.txt) · LangGraph Chat $(cat langgraph-version.txt)"
+      - name: Construir la ISO
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          opts=(--version "${{ inputs.version }}" --trabajo "$RUNNER_TEMP/trabajo-iso"
+                --salida "$PWD/ubuntu-mate-${{ inputs.version }}-suite-amd64.iso")
+          [[ "${{ inputs.director }}" == true ]] || opts+=(--sin-director)
+          sudo --preserve-env=GH_TOKEN ./construir-iso.sh "${opts[@]}"
+          sudo chown "$USER:" ubuntu-mate-*-suite-amd64.iso*
+          ls -l ubuntu-mate-*-suite-amd64.iso*
+      - name: Trocear
+        run: |
+          iso=ubuntu-mate-${{ inputs.version }}-suite-amd64.iso
+          mkdir dist
+          split -b 1900M -d -a 1 "$iso" "dist/$iso.parte"
+          rm "$iso"
+          mv "$iso.sha256" dist/
+          ( cd dist && sha256sum "$iso".parte* > partes.sha256 )
+          ls -l dist
+      - name: Publicar en la release iso-ubuntu-mate
+        if: inputs.publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTA: ${{ inputs.nota }}
+        run: |
+          iso=ubuntu-mate-${{ inputs.version }}-suite-amd64.iso
+          partes=$(ls dist/"$iso".parte* | xargs -n1 basename | paste -sd+)
+          notes=""
+          if [[ -n "$NOTA" ]]; then
+            notes="**Corrección del $(date -u +%Y-%m-%d):** $NOTA
+
+          "
+          fi
+          notes+="Ubuntu MATE ${{ inputs.version }} con la suite ya instalada (también en la sesión live).
+
+          Incluye:
+          - Herrero $(cat herrero-version.txt)
+          - Director de rol (compilación linux-latest del $(cat director-fecha.txt))
+          - 9000 tokens (Infinito) $(cat infinito-version.txt), con FreeLLMAPI
+          - Juegos Reunidos (compilación linux-latest del $(cat juegos-fecha.txt))
+          - Oficina (Agente IA / Nexus-Office) $(cat oficina-version.txt)
+          - LangGraph Chat $(cat langgraph-version.txt)
+          - Programador (CodeForge) $(sed -n 's/^version = "\(.*\)"/\1/p' programador/pyproject.toml)
+
+          Ocupa unos 9 GB: hace falta un USB de 16 GB.
+
+          Descarga todas las partes y únelas:
+          - Linux/macOS: \`cat $iso.parte* > $iso\`
+          - Windows (cmd): \`copy /b $partes $iso\`
+
+          Comprueba la ISO con \`sha256sum -c $iso.sha256\` y grábala en un USB (balenaEtcher, Ventoy o dd).
+          Más detalles en el README del repositorio."
+          if gh release view iso-ubuntu-mate >/dev/null 2>&1; then
+            for a in $(gh release view iso-ubuntu-mate --json assets -q '.assets[].name'); do
+              gh release delete-asset iso-ubuntu-mate "$a" -y
+            done
+            gh release edit iso-ubuntu-mate --notes "$notes"
+          else
+            gh release create iso-ubuntu-mate --prerelease --title "ISO de Ubuntu MATE con la suite" --notes "$notes"
+          fi
+          gh release upload iso-ubuntu-mate dist/* --clobber
