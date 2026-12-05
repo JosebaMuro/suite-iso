@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ISO de Ubuntu MATE con la suite ya instalada: Herrero, Director de rol (Rol-master),
 # 9000 tokens (Infinito, con FreeLLMAPI), Juegos Reunidos, Oficina (Agente IA / Nexus-Office),
-# LangGraph Chat y Programador (CodeForge, con su código en programador/ de este repositorio).
+# LangGraph Chat y Programador (CodeForge, repositorio JosebaMuro/Programador).
 # Repositorio: https://github.com/JosebaMuro/suite-iso
 #
 # Parte de la ISO oficial de Ubuntu MATE, abre la capa base de su sistema (casper/minimal.squashfs),
@@ -25,6 +25,8 @@
 #   --juegos TAR        juegos-linux.tar.gz ya descargado
 #   --oficina RUN       Nexus-Office-V-linux-x86_64.run ya descargado
 #   --langgraph RUN     LangGraph-Chat_V_amd64.run ya descargado
+#   --programador CARPETA  código de Programador ya descargado (si no, se baja la rama main de
+#                       https://github.com/JosebaMuro/Programador)
 #   --programador-llama CARPETA  llama-server de Programador ya compilado (si no, se compila aquí)
 #   --programador-python TAR  CPython 3.12 install_only de python-build-standalone ya descargado
 #   --instalador FICHERO  instalar-ubuntu.sh de Herrero ya descargado (instalador completo de la suite)
@@ -54,7 +56,7 @@ INFINITO_BIN=""
 JUEGOS_TAR=""
 OFICINA_RUN=""
 LANGGRAPH_RUN=""
-PROGRAMADOR_SRC="$HERE/programador"
+PROGRAMADOR_SRC=""
 INSTALADOR=""
 PROGRAMADOR_LLAMA=""
 PROGRAMADOR_PYTHON=""
@@ -85,6 +87,7 @@ while [[ $# -gt 0 ]]; do
     --juegos) JUEGOS_TAR="${2:?falta el fichero}"; shift ;;
     --oficina) OFICINA_RUN="${2:?falta el fichero}"; shift ;;
     --langgraph) LANGGRAPH_RUN="${2:?falta el fichero}"; shift ;;
+    --programador) PROGRAMADOR_SRC="${2:?falta la carpeta}"; shift ;;
     --programador-llama) PROGRAMADOR_LLAMA="${2:?falta la carpeta}"; shift ;;
     --programador-python) PROGRAMADOR_PYTHON="${2:?falta el fichero}"; shift ;;
     --instalador) INSTALADOR="${2:?falta el fichero}"; shift ;;
@@ -185,6 +188,15 @@ if [[ $WITH_LANGGRAPH == 1 && -z "$LANGGRAPH_RUN" ]]; then
   paso "LangGraph Chat para Linux: ${u##*/}"
   LANGGRAPH_RUN="$DL/${u##*/}"
   [[ -f "$LANGGRAPH_RUN" ]] || dl "$u" "$LANGGRAPH_RUN" || fallo "no se pudo descargar LangGraph Chat"
+fi
+if [[ $WITH_PROGRAMADOR == 1 && -z "$PROGRAMADOR_SRC" ]]; then
+  PROGRAMADOR_SRC="$DL/Programador-main"
+  rm -rf "$PROGRAMADOR_SRC"
+  mkdir -p "$PROGRAMADOR_SRC"
+  dl "$GH/Programador/archive/refs/heads/main.tar.gz" "$DL/Programador-main.tar.gz" \
+    || fallo "no se pudo descargar el código de Programador"
+  tar -xzf "$DL/Programador-main.tar.gz" -C "$PROGRAMADOR_SRC" --strip-components=1
+  paso "Programador (CodeForge) $(sed -n 's/^version = "\(.*\)"/\1/p' "$PROGRAMADOR_SRC/pyproject.toml") (rama main de su repositorio)"
 fi
 
 # ------------------------------------------------------------------ sistema live

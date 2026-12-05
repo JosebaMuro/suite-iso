@@ -12,7 +12,7 @@ pero con estos proyectos ya instalados, en su última versión publicada:
 | **Juegos Reunidos** | Juegos → Juegos Reunidos, Juegos Reunidos (terminal) | `juegos`, `juegos-x11`, `juegos-tui` |
 | **Oficina** (Agente IA / Nexus-Office) | Oficina → Oficina (Agente IA) | `oficina` (`http://127.0.0.1:8775`) |
 | **LangGraph Chat** | Accesorios → LangGraph Chat | `langgraph-chat` (servidor del agente en `:2024`) |
-| **Programador** (CodeForge 1.8.0) | Programación → Programador (CodeForge) | `programador` (WebUI en `http://127.0.0.1:7860`), `programador run "tarea"` |
+| **Programador** (CodeForge, [repositorio](https://github.com/JosebaMuro/Programador)) | Programación → Programador (CodeForge) | `programador` (WebUI en `http://127.0.0.1:7860`), `programador run "tarea"` |
 
 - **En la sesión live** («Probar Ubuntu MATE») ya están en el menú y funcionan sin instalar
   nada. Los modelos de IA se pueden descargar desde cada app (se pierden al apagar, como todo en
@@ -70,8 +70,8 @@ sudo ./construir-iso.sh
 
 Descarga la ISO oficial (comprueba su SHA256) y la última versión publicada de cada proyecto
 para Linux (Herrero, Director de rol, `infinito-linux-x64` de 9000 tokens, `juegos-linux.tar.gz`
-y los `.run` de Oficina y LangGraph Chat), compila el `llama-server` de Programador a partir de
-su código (carpeta `programador/`) y deja `ubuntu-mate-24.04.5-suite-amd64.iso` en la carpeta actual.
+y los `.run` de Oficina y LangGraph Chat), baja el código de Programador (rama `main` de
+[JosebaMuro/Programador](https://github.com/JosebaMuro/Programador)), compila su `llama-server` y deja `ubuntu-mate-24.04.5-suite-amd64.iso` en la carpeta actual.
 Tarda entre 30 y 60 minutos, casi todo en comprimir el sistema live. La ISO ocupa ≈9 GB: hace
 falta un USB de 16 GB.
 
@@ -80,6 +80,7 @@ falta un USB de 16 GB.
 | `--iso FICHERO` | usar una ISO de Ubuntu MATE ya descargada |
 | `--version V` | otra versión de Ubuntu MATE (con `casper/minimal.squashfs` o `filesystem.squashfs`) |
 | `--herrero TAR`, `--director TAR`, `--infinito BIN`, `--juegos TAR`, `--oficina RUN`, `--langgraph RUN` | usar paquetes ya descargados o compilados por ti |
+| `--programador CARPETA` | usar un código de Programador ya descargado en vez de la rama `main` |
 | `--programador-llama CARPETA` | usar un `llama-server` de Programador ya compilado (`installer/build_llama.sh`) |
 | `--instalador FICHERO` | usar un `instalar-ubuntu.sh` de Herrero ya descargado |
 | `--sin-director`, `--sin-infinito`, `--sin-juegos`, `--sin-oficina`, `--sin-langgraph`, `--sin-programador` | sin ese proyecto (Director ≈1 GB menos, Oficina ≈1,8 GB menos) |
@@ -108,5 +109,4 @@ se prepara fuera del chroot (Python portable de python-build-standalone con sus 
 | --- | --- |
 | `construir-iso.sh` | construye la ISO |
 | `chroot/` | lo que se ejecuta dentro del sistema de la ISO (`personalizar.sh`) y el servicio del primer arranque |
-| `programador/` | código fuente de Programador (CodeForge 1.8.0), con el de llama.cpp en `vendor/` |
 | `.github/workflows/iso.yml` | construye y publica la ISO (se lanza a mano desde *Actions*) |
