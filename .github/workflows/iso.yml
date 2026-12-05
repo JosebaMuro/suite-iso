@@ -55,8 +55,10 @@ jobs:
           gh api repos/JosebaMuro/langgraph-chat-ap/releases/latest -q .tag_name > langgraph-version.txt
           gh api repos/JosebaMuro/juegos/releases/tags/linux-latest \
             -q '.assets[] | select(.name == "juegos-linux.tar.gz") | .updated_at[0:10]' > juegos-fecha.txt
+          gh api repos/JosebaMuro/Programador/contents/pyproject.toml -H "Accept: application/vnd.github.raw" \
+            | sed -n 's/^version = "\(.*\)"/\1/p' > programador-version.txt
           echo "Herrero $(cat herrero-version.txt) · Director de rol linux-latest del $(cat director-fecha.txt)"
-          echo "9000 tokens $(cat infinito-version.txt) · Oficina $(cat oficina-version.txt) · Juegos linux-latest del $(cat juegos-fecha.txt) · LangGraph Chat $(cat langgraph-version.txt)"
+          echo "9000 tokens $(cat infinito-version.txt) · Oficina $(cat oficina-version.txt) · Juegos linux-latest del $(cat juegos-fecha.txt) · LangGraph Chat $(cat langgraph-version.txt) · Programador $(cat programador-version.txt)"
       - name: Construir la ISO
         env:
           GH_TOKEN: ${{ github.token }}
@@ -99,7 +101,7 @@ jobs:
           - Juegos Reunidos (compilación linux-latest del $(cat juegos-fecha.txt))
           - Oficina (Agente IA / Nexus-Office) $(cat oficina-version.txt)
           - LangGraph Chat $(cat langgraph-version.txt)
-          - Programador (CodeForge) $(sed -n 's/^version = "\(.*\)"/\1/p' programador/pyproject.toml)
+          - Programador (CodeForge) $(cat programador-version.txt)
 
           Ocupa unos 9 GB: hace falta un USB de 16 GB.
 
