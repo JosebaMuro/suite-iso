@@ -214,7 +214,10 @@ if [[ -f $IN/proyectos/langgraph.run ]]; then
   chown -R root:root "$SUITE/langgraph-chat"
   chmod -R a+rX "$SUITE/langgraph-chat"
   [[ -x $SUITE/langgraph-chat/AppRun ]] || falla "LangGraph Chat no trae AppRun"
-  ln -sf "$SUITE/langgraph-chat/AppRun" /usr/local/bin/langgraph-chat
+  # AppRun busca sus ganchos junto a sí mismo ($0): un envoltorio, no un enlace simbólico
+  rm -f /usr/local/bin/langgraph-chat
+  printf '#!/bin/sh\nexec "%s/langgraph-chat/AppRun" "$@"\n' "$SUITE" > /usr/local/bin/langgraph-chat
+  chmod 755 /usr/local/bin/langgraph-chat
   srv="$(find "$SUITE/langgraph-chat" -type f -name lgchat-server -perm -u+x | head -1)"
   [[ -n "$srv" ]] || falla "LangGraph Chat no trae el servidor del agente (lgchat-server)"
   # servidor del agente sin la ventana (lo usan langgraph-tui y la app); escucha en 127.0.0.1:2024

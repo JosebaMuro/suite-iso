@@ -108,9 +108,8 @@ abrir() {  # abrir POSICION NOMBRE ESPERA SALIDA...
   sleep "$espera"
   captura "tui-$nombre"
   tecla "$@"
-  sleep 4
-  tecla ret   # «Pulsa Intro para volver» si la TUI lo pide
-  sleep 2
+  sleep 5
+  captura "tui-$nombre-salida"   # de vuelta en el menú
 }
 abrir 0 herrero 25 ctrl-c
 abrir 1 director 25 ctrl-q

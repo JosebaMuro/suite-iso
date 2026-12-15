@@ -7,7 +7,7 @@ T="Suite · Debian en modo texto"
 ips() { hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.' | head -3 | tr '\n' ' '; }
 hay() { command -v "$1" >/dev/null 2>&1; }
 pausa() { echo; read -rp "Pulsa Intro para volver al menú…" _; }
-ejecutar() { clear; "$@"; local r=$?; [[ $r -ne 0 ]] && { echo; echo "(terminó con código $r)"; pausa; }; }
+ejecutar() { clear; "$@"; local r=$?; [[ $r -ne 0 && $r -ne 130 ]] && { echo; echo "(terminó con código $r)"; pausa; }; }
 
 panel() {
   while true; do
@@ -54,7 +54,7 @@ while true; do
   opts+=(ayuda "Documentación")
   opts+=(consola "Salir a la consola")
   opts+=(apagar "Apagar o reiniciar")
-  op=$(whiptail --title "$T" --menu "Red: ${ip:-sin conexión (elige «Red y wifi»)}${ip:+   ·   Panel: http://${ip%% *}/}" \
+  op=$(whiptail --title "$T" --default-item "${op:-herrero}" --menu "Red: ${ip:-sin conexión (elige «Red y wifi»)}${ip:+   ·   Panel: http://${ip%% *}/}" \
        24 78 15 "${opts[@]}" 3>&1 1>&2 2>&3) || { clear; exit 0; }
   case "$op" in
     herrero) ejecutar herrero-tui ;;
