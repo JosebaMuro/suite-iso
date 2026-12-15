@@ -56,7 +56,7 @@ FWD="hostfwd=tcp:127.0.0.1:18080-:80"
 for p in 8101 8102 8103 8104 8105 8111 8112 8113 8114; do FWD+=",hostfwd=tcp:127.0.0.1:1$p-:$p"; done
 qemu-system-x86_64 "${KVM[@]}" -m 8192 -smp 4 -cdrom "$ISO" \
   -kernel "$TMP/vmlinuz" -initrd "$TMP/initrd" \
-  -append "boot=live components locales=es_ES.UTF-8 keyboard-layouts=es timezone=Europe/Madrid" \
+  -append "boot=live components suite.prueba console=tty0 console=ttyS0,115200 locales=es_ES.UTF-8 keyboard-layouts=es timezone=Europe/Madrid" \
   -netdev "user,id=n0,$FWD" -device virtio-net-pci,netdev=n0 \
   -vga std -display none -monitor "unix:$MON,server,nowait" -serial "file:$OUT/serie.log" &
 QEMU=$!
@@ -112,7 +112,7 @@ abrir() {  # abrir POSICION NOMBRE ESPERA SALIDA...
   tecla ret   # «Pulsa Intro para volver» si la TUI lo pide
   sleep 2
 }
-abrir 0 herrero 25 ctrl-q
+abrir 0 herrero 25 ctrl-c
 abrir 1 director 25 ctrl-q
 abrir 4 freellmapi 25 ctrl-q
 abrir 6 oficina 60 ctrl-q
@@ -124,6 +124,10 @@ nota "- capturas de cada TUI en los artefactos (tui-*.png)"
 
 nota ""
 if [[ $FALLOS -eq 0 ]]; then nota "**Todo correcto.**"; else nota "**$FALLOS fallos.**"; fi
+if [[ $FALLOS -gt 0 ]]; then
+  echo "----- diagnóstico del sistema (puerto serie) -----"
+  grep -a -A400 "diagnóstico de la suite" "$OUT/serie.log" | tail -250 || tail -100 "$OUT/serie.log"
+fi
 monitor "system_powerdown"
 sleep 10
 exit $((FALLOS > 0))

@@ -1,0 +1,11 @@
+[Unit]
+Description=Suite · diagnóstico por el puerto serie (solo en la prueba en máquina virtual)
+ConditionKernelCommandLine=suite.prueba
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/opt/suite/hud/suite-diagnostico.sh
+
+[Install]
+WantedBy=multi-user.target

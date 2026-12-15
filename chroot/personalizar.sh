@@ -325,15 +325,21 @@ fi
 paso "Panel de la red local (HUD) en $SUITE/hud"
 rm -rf "${SUITE:?}/hud"
 cp -r "$IN/hud" "$SUITE/hud"
-chmod 755 "$SUITE/hud/lanzar" "$SUITE/hud/hud.py" "$SUITE/hud/suite-hud"
+chmod 755 "$SUITE/hud/lanzar" "$SUITE/hud/hud.py" "$SUITE/hud/suite-hud" "$SUITE/hud/suite-diagnostico.sh"
 ln -sf "$SUITE/hud/suite-hud" /usr/local/bin/suite-hud
 python3 "$SUITE/hud/hud.py" --nginx > /etc/nginx/conf.d/suite-hud.conf
 mkdir -p /etc/suite
 nginx -t -q || falla "la configuración de nginx del panel no es válida"
 install -m 0644 "$SUITE/hud/suite-hud.service" /etc/systemd/system/suite-hud.service
 install -m 0644 "$SUITE/hud/suite-app@.service" /etc/systemd/system/suite-app@.service
-systemctl enable suite-hud.service >/dev/null 2>&1 \
-  || ln -sf /etc/systemd/system/suite-hud.service /etc/systemd/system/multi-user.target.wants/suite-hud.service
+install -m 0644 "$SUITE/hud/suite-diagnostico.service" /etc/systemd/system/suite-diagnostico.service
+mkdir -p /etc/systemd/system/multi-user.target.wants
+for u in suite-hud suite-diagnostico; do
+  ln -sf "/etc/systemd/system/$u.service" "/etc/systemd/system/multi-user.target.wants/$u.service"
+done
+# si nginx cae, que vuelva
+mkdir -p /etc/systemd/system/nginx.service.d
+printf '[Service]\nRestart=on-failure\nRestartSec=3\n' > /etc/systemd/system/nginx.service.d/suite.conf
 
 paso "Documentación en $SUITE/docs"
 rm -rf "${SUITE:?}/docs"
