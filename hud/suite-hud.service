@@ -1,0 +1,14 @@
+[Unit]
+Description=Suite · panel de la red local (HUD) con las GUI de los proyectos
+After=network.target
+Wants=nginx.service
+
+[Service]
+Type=simple
+ExecStartPre=/bin/sh -c 'python3 /opt/suite/hud/hud.py --nginx > /etc/nginx/conf.d/suite-hud.conf'
+ExecStartPre=/bin/systemctl start nginx.service
+ExecStart=/usr/bin/python3 /opt/suite/hud/hud.py --servir
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

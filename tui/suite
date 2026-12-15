@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Menú de la suite en la consola: las TUI de todos los proyectos, la red (wifi), el panel de la red
+# local (HUD) con las GUI y la documentación. Se abre solo al entrar en tty1.
+export LANG="${LANG:-es_ES.UTF-8}"
+T="Suite · Debian en modo texto"
+
+ips() { hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.' | head -3 | tr '\n' ' '; }
+hay() { command -v "$1" >/dev/null 2>&1; }
+pausa() { echo; read -rp "Pulsa Intro para volver al menú…" _; }
+ejecutar() { clear; "$@"; local r=$?; [[ $r -ne 0 ]] && { echo; echo "(terminó con código $r)"; pausa; }; }
+
+panel() {
+  while true; do
+    local estado ip
+    ip="$(ips)"
+    estado="$(suite-hud estado 2>/dev/null | head -20)"
+    local op
+    op=$(whiptail --title "Panel de la red local (HUD)" --menu \
+"Las GUI de todos los proyectos se usan desde cualquier navegador de la red local en:
+  ${ip:+http://${ip%% *}/}${ip:-(sin red: conéctate primero)}
+
+$estado" 26 78 6 \
+      arrancar "Arrancar una app del panel" \
+      parar "Parar una app del panel" \
+      clave "Poner o quitar la contraseña del panel" \
+      reiniciar "Reiniciar el panel" \
+      volver "Volver" 3>&1 1>&2 2>&3) || return
+    case "$op" in
+      arrancar|parar)
+        local app
+        app=$(whiptail --title "Panel" --menu "¿Qué app?" 20 70 10 $(suite-hud lista) 3>&1 1>&2 2>&3) || continue
+        sudo suite-hud "$op" "$app"; sleep 1 ;;
+      clave) clear; sudo suite-hud contraseña; pausa ;;
+      reiniciar) sudo systemctl restart suite-hud nginx; sleep 1 ;;
+      *) return ;;
+    esac
+  done
+}
+
+while true; do
+  ip="$(ips)"
+  opts=()
+  hay herrero-tui && opts+=(herrero "Herrero · oficina técnica de estructuras metálicas")
+  hay director-tui && opts+=(director "Director de rol · partidas de rol con IA")
+  hay infinito && opts+=(infinito "9000 tokens · chat de IA gratis (Infinito)")
+  hay infinito && opts+=(avatares "Editor de avatares de 9000 tokens")
+  hay freellmapi-tui && opts+=(freellmapi "FreeLLMAPI · claves, modelos y API de IA gratis")
+  hay juegos-tui && opts+=(juegos "Juegos Reunidos")
+  hay oficina-tui && opts+=(oficina "Oficina · Agente IA (Nexus-Office)")
+  hay langgraph-tui && opts+=(langgraph "LangGraph Chat · agente LangGraph")
+  hay programador-tui && opts+=(programador "Programador · CodeForge")
+  opts+=(panel "Panel de la red local (HUD) con las GUI")
+  opts+=(wifi "Red y wifi")
+  opts+=(ayuda "Documentación")
+  opts+=(consola "Salir a la consola")
+  opts+=(apagar "Apagar o reiniciar")
+  op=$(whiptail --title "$T" --menu "Red: ${ip:-sin conexión (elige «Red y wifi»)}${ip:+   ·   Panel: http://${ip%% *}/}" \
+       24 78 15 "${opts[@]}" 3>&1 1>&2 2>&3) || { clear; exit 0; }
+  case "$op" in
+    herrero) ejecutar herrero-tui ;;
+    director) ejecutar director-tui ;;
+    infinito) ejecutar infinito tui ;;
+    avatares)
+      whiptail --title "Editor de avatares" --msgbox \
+"El editor de avatares tiene dos caras:
+
+· En la consola: dentro de 9000 tokens escribe /avatar para elegir, crear, importar y
+  exportar avatares (se abre ahora).
+· Con imágenes y animaciones: en el panel de la red local, app «Editor de avatares»
+  (${ip:+http://${ip%% *}/}${ip:-conéctate a la red primero})." 16 78
+      ejecutar infinito tui ;;
+    freellmapi) ejecutar freellmapi-tui ;;
+    juegos) ejecutar juegos-tui ;;
+    oficina) ejecutar oficina-tui ;;
+    langgraph) ejecutar langgraph-tui ;;
+    programador) ejecutar programador-tui ;;
+    panel) panel ;;
+    wifi) ejecutar suite-wifi ;;
+    ayuda)
+      f=$(whiptail --title "Documentación" --menu "/opt/suite/docs" 20 70 10 \
+          $(for d in /opt/suite/docs/*.md; do b="$(basename "$d" .md)"; echo "$b" "$(head -1 "$d" | sed 's/^# *//; s/ /_/g')"; done) \
+          3>&1 1>&2 2>&3) && { clear; less "/opt/suite/docs/$f.md"; } ;;
+    consola) clear; echo "Escribe «suite» para volver al menú."; exit 0 ;;
+    apagar)
+      a=$(whiptail --title "Apagar" --menu "" 12 50 3 apagar "Apagar el equipo" reiniciar "Reiniciar" volver "Volver" 3>&1 1>&2 2>&3) || continue
+      case "$a" in apagar) sudo systemctl poweroff ;; reiniciar) sudo systemctl reboot ;; esac ;;
+  esac
+done

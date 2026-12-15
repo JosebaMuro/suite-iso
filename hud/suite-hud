@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# suite-hud: el panel de la red local (las GUI de la suite en http://IP-de-este-equipo/)
+#   suite-hud [estado]        estado de las apps y dirección del panel
+#   suite-hud lista           ids de las apps
+#   suite-hud arrancar ID     arrancar una app (también: parar, reiniciar)
+#   suite-hud registro ID     últimas líneas del registro de una app
+#   suite-hud contraseña      poner o quitar la contraseña del panel (usuario «suite»)
+AQUI="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+op="${1:-estado}"
+case "$op" in
+  estado)
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+    echo "Panel: ${ip:+http://$ip/}${ip:-sin red}   (servicio: $(systemctl is-active suite-hud 2>/dev/null), nginx: $(systemctl is-active nginx 2>/dev/null))"
+    [[ -f /etc/suite/hud-auth.conf ]] && echo "Con contraseña (usuario «suite»)" || echo "Sin contraseña (cualquiera en la red local puede entrar)"
+    python3 "$AQUI/hud.py" --estado ;;
+  lista) python3 "$AQUI/hud.py" --lista ;;
+  arrancar|parar|reiniciar)
+    [[ -n "${2:-}" ]] || { echo "falta el id: $(python3 "$AQUI/hud.py" --lista | cut -d' ' -f1 | tr '\n' ' ')"; exit 2; }
+    a=start; [[ $op == parar ]] && a=stop; [[ $op == reiniciar ]] && a=restart
+    systemctl "$a" "suite-app@$2.service" ;;
+  registro) journalctl -u "suite-app@${2:?falta el id}.service" -n 100 --no-pager ;;
+  contraseña|contrasena|clave)
+    [[ $EUID -eq 0 ]] || { echo "hace falta sudo"; exit 1; }
+    mkdir -p /etc/suite
+    read -rsp "Nueva contraseña del panel (vacía = quitarla): " c1; echo
+    if [[ -z "$c1" ]]; then
+      rm -f /etc/suite/hud-auth.conf /etc/suite/hud.htpasswd; echo "Panel sin contraseña."
+    else
+      read -rsp "Repítela: " c2; echo
+      [[ "$c1" == "$c2" ]] || { echo "No coinciden."; exit 1; }
+      printf 'suite:%s\n' "$(openssl passwd -apr1 "$c1")" > /etc/suite/hud.htpasswd
+      chown root:www-data /etc/suite/hud.htpasswd; chmod 640 /etc/suite/hud.htpasswd
+      printf 'auth_basic "Suite";\nauth_basic_user_file /etc/suite/hud.htpasswd;\n' > /etc/suite/hud-auth.conf
+      echo "Contraseña puesta: usuario «suite»."
+    fi
+    systemctl reload nginx ;;
+  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

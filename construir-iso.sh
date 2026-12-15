@@ -1,26 +1,29 @@
 #!/usr/bin/env bash
-# ISO de Ubuntu MATE con la suite ya instalada: Herrero, Director de rol (Rol-master),
-# 9000 tokens (Infinito, con FreeLLMAPI), Juegos Reunidos, Oficina (Agente IA / Nexus-Office),
-# LangGraph Chat y Programador (CodeForge, repositorio JosebaMuro/Programador).
+# ISO live de Debian en modo texto (sin escritorio) con la suite ya instalada: Herrero, Director de
+# rol (Rol-master), 9000 tokens (Infinito, con FreeLLMAPI y el editor de avatares), Juegos Reunidos,
+# Oficina (Agente IA / Nexus-Office), LangGraph Chat y Programador (CodeForge).
 # Repositorio: https://github.com/JosebaMuro/suite-iso
 #
-# Parte de la ISO oficial de Ubuntu MATE, abre la capa base de su sistema (casper/minimal.squashfs),
-# instala dentro los proyectos en /opt/suite con sus accesos en el menú y vuelve a generar la ISO
-# con el mismo arranque (BIOS y UEFI, Secure Boot). Así:
-#   · en la sesión live («Probar Ubuntu MATE») ya se pueden usar las aplicaciones
-#   · al instalar se copian al disco tal cual, y en el primer arranque del sistema instalado
-#     un servicio pone lo que depende del equipo y del usuario: controlador NVIDIA, paquete
-#     CUDA y modelos de IA de Herrero (chroot/primer-arranque.sh)
+# Parte de la ISO oficial «Debian live standard» (sin escritorio), abre su sistema
+# (live/filesystem.squashfs), instala dentro con apt lo que hace falta (firmware wifi, NetworkManager,
+# el servidor gráfico virtual del panel…) y los proyectos en /opt/suite, y vuelve a generar la ISO con
+# el mismo arranque (BIOS y UEFI). Así:
+#   · en la sesión live la consola abre el menú de la suite con las TUI de todos los proyectos
+#   · las GUI se publican en la red local bajo un único panel (HUD) en http://IP-del-equipo/
+#   · el instalador de Debian (menú de arranque «Install») copia al disco el sistema live tal cual, y
+#     en el primer arranque del sistema instalado un servicio pone lo que depende del equipo y del
+#     usuario: controlador NVIDIA, paquete CUDA y modelos de IA de Herrero (chroot/primer-arranque.sh)
 #
 #   sudo ./construir-iso.sh                          descarga lo necesario y construye la ISO
-#   sudo ./construir-iso.sh --iso ubuntu-mate-24.04.5-desktop-amd64.iso
+#   sudo ./construir-iso.sh --iso debian-live-13.8.0-amd64-standard.iso
 #
 # Opciones:
-#   --iso FICHERO       ISO original de Ubuntu MATE (si no, se descarga y se comprueba su SHA256)
-#   --version V         versión de Ubuntu MATE que descargar (por defecto 24.04.5)
-#   --salida FICHERO    ISO resultante (por defecto ubuntu-mate-V-suite-amd64.iso)
+#   --iso FICHERO       ISO original de Debian live standard (si no, se descarga y se comprueba su SHA256)
+#   --version V         versión de Debian live que descargar (p. ej. 13.8.0; por defecto la actual)
+#   --salida FICHERO    ISO resultante (por defecto debian-live-V-suite-amd64.iso)
 #   --herrero TAR       Herrero-linux-x64.tar.gz ya descargado
 #   --director TAR      DirectorDeRol-linux-x64.tar.gz ya descargado
+#   --director-src CARPETA  código de Rol-master ya descargado (para compilar director-tui)
 #   --infinito BIN      infinito-linux-x64 (9000 tokens, versión completa) ya descargado
 #   --juegos TAR        juegos-linux.tar.gz ya descargado
 #   --oficina RUN       Nexus-Office-V-linux-x86_64.run ya descargado
@@ -32,26 +35,27 @@
 #   --instalador FICHERO  instalar-ubuntu.sh de Herrero ya descargado (instalador completo de la suite)
 #   --sin-director      no incluir Director de rol (la ISO ocupa ≈1 GB menos)
 #   --sin-infinito      no incluir 9000 tokens ni FreeLLMAPI (≈100 MB menos)
-#   --sin-juegos        no incluir Juegos Reunidos (≈80 MB menos)
+#   --sin-juegos        no incluir Juegos Reunidos
 #   --sin-oficina       no incluir Oficina (≈1,8 GB menos)
 #   --sin-langgraph     no incluir LangGraph Chat (≈170 MB menos)
 #   --sin-programador   no incluir Programador (CodeForge; ≈150 MB menos y sin compilar llama.cpp)
 #   --sin-nvidia        el primer arranque no instala el controlador NVIDIA ni CUDA
 #   --sin-modelos       el primer arranque no descarga los modelos de IA de Herrero
-#   --trabajo CARPETA   carpeta de trabajo (necesita ≈25 GB libres; por defecto ./trabajo-iso)
+#   --trabajo CARPETA   carpeta de trabajo (necesita ≈30 GB libres; por defecto ./trabajo-iso)
 #   --rapido            squashfs con zstd en vez de xz: construye antes, ISO algo mayor
 #
-# Necesita Ubuntu o Debian x86-64 con: sudo apt install xorriso squashfs-tools curl python3-pip
+# Necesita Debian o Ubuntu x86-64 con conexión y: sudo apt install xorriso squashfs-tools curl
 #   y, para compilar el llama-server de Programador: cmake ninja-build g++ libvulkan-dev glslc spirv-headers
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GH=https://github.com/JosebaMuro
-VERSION=24.04.5
+VERSION=actual
 ISO=""
 OUT=""
 HERRERO_TAR=""
 DIRECTOR_TAR=""
+DIRECTOR_SRC=""
 INFINITO_BIN=""
 JUEGOS_TAR=""
 OFICINA_RUN=""
@@ -83,6 +87,7 @@ while [[ $# -gt 0 ]]; do
     --salida) OUT="${2:?falta el fichero}"; shift ;;
     --herrero) HERRERO_TAR="${2:?falta el fichero}"; shift ;;
     --director) DIRECTOR_TAR="${2:?falta el fichero}"; shift ;;
+    --director-src) DIRECTOR_SRC="${2:?falta la carpeta}"; shift ;;
     --infinito) INFINITO_BIN="${2:?falta el fichero}"; shift ;;
     --juegos) JUEGOS_TAR="${2:?falta el fichero}"; shift ;;
     --oficina) OFICINA_RUN="${2:?falta el fichero}"; shift ;;
@@ -101,7 +106,7 @@ while [[ $# -gt 0 ]]; do
     --sin-modelos) WITH_MODELS=0 ;;
     --trabajo) WORK="${2:?falta la carpeta}"; shift ;;
     --rapido) COMP=(-comp zstd -Xcompression-level 15) ;;
-    -h|--help|--ayuda) sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help|--ayuda) sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fallo "opción desconocida: $1 (usa --ayuda)" ;;
   esac
   shift
@@ -112,10 +117,6 @@ done
 for t in xorriso unsquashfs mksquashfs curl sha256sum md5sum chroot; do
   command -v "$t" >/dev/null || fallo "falta $t: sudo apt install xorriso squashfs-tools curl"
 done
-if [[ $WITH_JUEGOS == 1 ]]; then
-  python3 -m pip --version >/dev/null 2>&1 || fallo "falta pip para preparar Juegos: sudo apt install python3-pip (o --sin-juegos)"
-fi
-OUT="${OUT:-$PWD/ubuntu-mate-$VERSION-suite-amd64.iso}"
 mkdir -p "$WORK"
 WORK="$(cd "$WORK" && pwd)"
 RAIZ="$WORK/raiz"
@@ -133,17 +134,27 @@ url_asset() {
 
 # ------------------------------------------------------------------ descargas
 if [[ -z "$ISO" ]]; then
-  base="https://cdimage.ubuntu.com/ubuntu-mate/releases/$VERSION/release"
-  name="ubuntu-mate-$VERSION-desktop-amd64.iso"
+  if [[ $VERSION == actual ]]; then
+    base="https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid"
+  else
+    base="https://cdimage.debian.org/cdimage/archive/$VERSION-live/amd64/iso-hybrid"
+    curl -fsSI "$base/SHA256SUMS" >/dev/null 2>&1 \
+      || base="https://cdimage.debian.org/debian-cd/$VERSION-live/amd64/iso-hybrid"
+  fi
+  sums="$(curl -fsSL "$base/SHA256SUMS")" || fallo "no se pudo leer $base/SHA256SUMS"
+  name="$(awk '$2 ~ /^debian-live-.*-amd64-standard\.iso$/ {print $2; exit}' <<<"$sums")"
+  sum="$(awk -v n="$name" '$2==n {print $1; exit}' <<<"$sums")"
+  [[ -n "$name" && -n "$sum" ]] || fallo "no encuentro la ISO standard en $base"
   ISO="$DL/$name"
-  paso "ISO de Ubuntu MATE $VERSION"
+  paso "ISO de Debian live: $name"
   [[ -f "$ISO" ]] || dl "$base/$name" "$ISO" || fallo "no se pudo descargar $base/$name"
-  sum="$(curl -fsSL "$base/SHA256SUMS" | awk -v n="*$name" '$2==n || $2==substr(n,2) {print $1}')"
-  [[ -n "$sum" ]] || fallo "no encuentro el SHA256 de $name"
   echo "$sum  $ISO" | sha256sum -c --quiet || { rm -f "$ISO"; fallo "la ISO descargada está dañada"; }
   ok "SHA256 correcto"
 fi
 [[ -f "$ISO" ]] || fallo "no existe $ISO"
+DEBV="$(basename "$ISO" | sed -n 's/^debian-live-\([0-9.]*\)-.*/\1/p')"
+DEBV="${DEBV:-$VERSION}"
+OUT="${OUT:-$PWD/debian-live-$DEBV-suite-amd64.iso}"
 
 if [[ -z "$INSTALADOR" ]]; then
   paso "Instalador completo de la suite (scripts/instalar-ubuntu.sh de Herrero)"
@@ -199,50 +210,33 @@ if [[ $WITH_PROGRAMADOR == 1 && -z "$PROGRAMADOR_SRC" ]]; then
   paso "Programador (CodeForge) $(sed -n 's/^version = "\(.*\)"/\1/p' "$PROGRAMADOR_SRC/pyproject.toml") (rama main de su repositorio)"
 fi
 
+if [[ $WITH_DIRECTOR == 1 && -z "$DIRECTOR_SRC" ]]; then
+  paso "Código de Director de rol (rama main de Rol-master, para su TUI)"
+  DIRECTOR_SRC="$DL/Rol-master-main"
+  rm -rf "$DIRECTOR_SRC"
+  mkdir -p "$DIRECTOR_SRC"
+  dl "$GH/Rol-master/archive/refs/heads/main.tar.gz" "$DL/Rol-master-main.tar.gz" \
+    || fallo "no se pudo descargar el código de Director de rol"
+  tar -xzf "$DL/Rol-master-main.tar.gz" -C "$DIRECTOR_SRC" --strip-components=1
+fi
+
 # ------------------------------------------------------------------ sistema live
-# Ubuntu MATE 24.04 trae el sistema por capas: minimal.squashfs (base) + minimal.standard
-# (instalación completa) + minimal.standard.live (solo live). Se modifica la capa base, así las
-# apps se ven en la sesión live y quedan en las dos opciones de instalación. Las ISO antiguas
-# traen un único casper/filesystem.squashfs.
-listado="$(xorriso -indev "$ISO" -find /casper -type f 2>/dev/null)"
-if grep -q "'/casper/minimal.squashfs'" <<<"$listado"; then CAPA=minimal
-elif grep -q "'/casper/filesystem.squashfs'" <<<"$listado"; then CAPA=filesystem
-else fallo "no encuentro el sistema live en /casper: $(grep -o "'/casper/[^']*squashfs'" <<<"$listado" | tr '\n' ' ')"; fi
-SQ=/casper/$CAPA.squashfs
+# La ISO live de Debian trae todo el sistema en live/filesystem.squashfs; el instalador de Debian
+# (live-installer) lo copia al disco, así que lo que se ponga aquí queda también en el sistema instalado
+SQ=/live/filesystem.squashfs
 paso "Sistema live de la ISO ($SQ)"
 rm -rf "$WORK/iso" "$RAIZ"
-mkdir -p "$WORK/iso/casper"
-extra=()
-for f in /md5sum.txt /casper/SHA256SUMS /casper/install-sources.yaml /casper/$CAPA.size /casper/filesystem.size; do
-  grep -q "'$f'" <<<"$listado$(printf "\n'/md5sum.txt'")" && extra+=(-extract "$f" "$WORK/iso$f")
-done
-xorriso -osirrox on -indev "$ISO" -extract "$SQ" "$WORK/iso$SQ" "${extra[@]}" >/dev/null 2>&1 || true
-[[ -f "$WORK/iso$SQ" ]] || fallo "no se pudo extraer $SQ"
+mkdir -p "$WORK/iso/live" "$WORK/iso/boot/grub" "$WORK/iso/isolinux"
+xorriso -osirrox on -indev "$ISO" -extract "$SQ" "$WORK/iso$SQ" \
+  -extract /live/filesystem.packages "$WORK/iso/live/filesystem.packages" \
+  -extract /md5sum.txt "$WORK/iso/md5sum.txt" -extract /sha256sum.txt "$WORK/iso/sha256sum.txt" \
+  -extract /boot/grub/grub.cfg "$WORK/iso/boot/grub/grub.cfg" \
+  -extract /isolinux/live.cfg "$WORK/iso/isolinux/live.cfg" >/dev/null 2>&1 || true
+[[ -f "$WORK/iso$SQ" ]] || fallo "no se pudo extraer $SQ (¿es una ISO live de Debian?)"
 chmod -R u+w "$WORK/iso"
 unsquashfs -no-progress -d "$RAIZ" "$WORK/iso$SQ" >/dev/null
 rm -f "$WORK/iso$SQ"
-antes="$(du -sx --block-size=1 "$RAIZ" | cut -f1)"
-ok "$(du -sh "$RAIZ" | cut -f1) descomprimidos"
-
-if [[ $WITH_JUEGOS == 1 ]]; then
-  # Juegos es Python: sus dependencias se bajan aquí como wheels para la versión de Python de la
-  # ISO y dentro del chroot se instalan sin red en un venv propio
-  pyv="$(chroot "$RAIZ" python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')" \
-    || fallo "la ISO no trae python3 (hace falta para Juegos; usa --sin-juegos)"
-  paso "Dependencias de Juegos para Python $pyv"
-  WHEELS="$WORK/wheels-juegos"
-  rm -rf "$WHEELS" "$WORK/juegos-src"
-  mkdir -p "$WHEELS" "$WORK/juegos-src"
-  tar -xzf "$JUEGOS_TAR" -C "$WORK/juegos-src"
-  src="$(find "$WORK/juegos-src" -mindepth 1 -maxdepth 1 -type d | head -1)"
-  python3 -m pip wheel -q --no-deps -w "$WHEELS" "$src" || fallo "no se pudo preparar el paquete de Juegos"
-  rm -rf "$WORK/juegos-src"
-  python3 -m pip download -q --only-binary=:all: --implementation cp --python-version "$pyv" \
-    --platform manylinux_2_28_x86_64 --platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64 \
-    -d "$WHEELS" pip "$(ls "$WHEELS"/juegos_linux-*.whl)" \
-    || fallo "no se pudieron descargar las dependencias de Juegos"
-  ok "$(ls "$WHEELS" | wc -l) paquetes"
-fi
+ok "Debian $(cat "$RAIZ/etc/debian_version"), $(du -sh "$RAIZ" | cut -f1) descomprimidos"
 
 if [[ $WITH_PROGRAMADOR == 1 ]]; then
   # Programador (CodeForge) se prepara aquí, fuera del chroot: llama-server portable compilado del
@@ -326,33 +320,50 @@ montar() { mount "$@" && montado+=("${*: -1}"); }
 
 paso "Instalar la suite en el sistema de la ISO"
 IN="$RAIZ/tmp/suite-iso"
+rm -rf "$IN"
 mkdir -p "$IN/proyectos"
 # enlace duro si está en el mismo disco (los paquetes grandes no se copian dos veces)
 poner() { ln -f "$1" "$2" 2>/dev/null || cp "$1" "$2"; }
 poner "$HERRERO_TAR" "$IN/proyectos/herrero.tar.gz"
-if [[ $WITH_DIRECTOR == 1 ]]; then poner "$DIRECTOR_TAR" "$IN/proyectos/director.tar.gz"; fi
-if [[ $WITH_INFINITO == 1 ]]; then poner "$INFINITO_BIN" "$IN/proyectos/infinito"; fi
-if [[ $WITH_JUEGOS == 1 ]]; then
-  poner "$JUEGOS_TAR" "$IN/proyectos/juegos.tar.gz"
-  cp -r "$WHEELS" "$IN/proyectos/wheels-juegos"
+if [[ $WITH_DIRECTOR == 1 ]]; then
+  poner "$DIRECTOR_TAR" "$IN/proyectos/director.tar.gz"
+  cp -a "$DIRECTOR_SRC" "$IN/proyectos/director-src"
 fi
+if [[ $WITH_INFINITO == 1 ]]; then poner "$INFINITO_BIN" "$IN/proyectos/infinito"; fi
+if [[ $WITH_JUEGOS == 1 ]]; then poner "$JUEGOS_TAR" "$IN/proyectos/juegos.tar.gz"; fi
 if [[ $WITH_OFICINA == 1 ]]; then poner "$OFICINA_RUN" "$IN/proyectos/oficina.run"; fi
 if [[ $WITH_LANGGRAPH == 1 ]]; then poner "$LANGGRAPH_RUN" "$IN/proyectos/langgraph.run"; fi
 if [[ $WITH_PROGRAMADOR == 1 ]]; then mv "$WORK/programador" "$IN/proyectos/programador"; fi
-cp "$HERE/chroot/personalizar.sh" "$HERE/chroot/primer-arranque.sh" \
-   "$HERE/chroot/suite-primer-arranque.service" "$IN/"
+cp -r "$HERE/chroot" "$IN/chroot"
+cp -r "$HERE/tui" "$HERE/hud" "$HERE/docs" "$IN/"
 cp "$INSTALADOR" "$IN/instalar-ubuntu.sh"
 printf 'WITH_NVIDIA=%s\nWITH_MODELS=%s\n' "$WITH_NVIDIA" "$WITH_MODELS" > "$IN/suite-iso.conf"
 
 montar --bind /dev "$RAIZ/dev"
+montar --bind /dev/pts "$RAIZ/dev/pts"
 montar -t proc proc "$RAIZ/proc"
 montar -t sysfs sysfs "$RAIZ/sys"
-chroot "$RAIZ" /bin/bash /tmp/suite-iso/personalizar.sh
+montar -t tmpfs tmpfs "$RAIZ/run"
+# red dentro del chroot (apt y pip): el resolv.conf del equipo que construye
+mv "$RAIZ/etc/resolv.conf" "$WORK/resolv.conf.iso" 2>/dev/null || true
+cp -L /etc/resolv.conf "$RAIZ/etc/resolv.conf"
+chroot "$RAIZ" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin TERM=dumb \
+  /bin/bash /tmp/suite-iso/chroot/personalizar.sh
+rm -f "$RAIZ/etc/resolv.conf"
+if [[ -e "$WORK/resolv.conf.iso" || -L "$WORK/resolv.conf.iso" ]]; then mv "$WORK/resolv.conf.iso" "$RAIZ/etc/resolv.conf"; fi
 desmontar
 rm -rf "$RAIZ/tmp/suite-iso"
-despues="$(du -sx --block-size=1 "$RAIZ" | cut -f1)"
-delta=$((despues - antes))
-ok "$((delta / 1024 / 1024)) MB añadidos"
+# lista de paquetes de la ISO (la usa el instalador para saber qué quitar al acabar)
+chroot "$RAIZ" dpkg-query -W --showformat='${Package}\t${Version}\n' > "$WORK/iso/live/filesystem.packages"
+ok "$(du -sh "$RAIZ" | cut -f1) con la suite"
+
+# ------------------------------------------------------------------ arranque en español
+# live-config lee idioma, teclado y zona horaria de la línea de arranque
+for f in "$WORK/iso/boot/grub/grub.cfg" "$WORK/iso/isolinux/live.cfg"; do
+  [[ -f $f ]] || continue
+  sed -i -E '/boot=live/ { /locales=/! s/boot=live components/boot=live components locales=es_ES.UTF-8 keyboard-layouts=es timezone=Europe\/Madrid/ }' "$f"
+  sed -i 's/Live system (amd64)/Suite · Debian live (modo texto)/; s/\^Live system (amd64)/^Suite · Debian live (modo texto)/' "$f"
+done
 
 # ------------------------------------------------------------------ squashfs e ISO
 paso "Comprimir el sistema live (${COMP[1]}; tarda un rato)"
@@ -360,33 +371,21 @@ mksquashfs "$RAIZ" "$WORK/iso$SQ" "${COMP[@]}" -noappend -no-progress -quiet
 rm -rf "$RAIZ"
 ok "$(du -h "$WORK/iso$SQ" | cut -f1)"
 
-paso "Tamaños y sumas de comprobación"
-( cd "$WORK/iso/casper"
-  # espacio que necesita el instalador: se suma lo añadido
-  for f in "$CAPA.size" filesystem.size; do
-    [[ -f $f ]] && echo $(($(cat "$f") + delta)) > "$f"
-  done
-  if [[ -f install-sources.yaml ]]; then
-    awk -v d="$delta" '/^  size: [0-9]+$/ {print "  size: " ($2 + d); next} {print}' install-sources.yaml > i.tmp
-    mv i.tmp install-sources.yaml
-  fi
-  if [[ -f SHA256SUMS ]]; then
-    s="$(sha256sum "$CAPA.squashfs" | cut -d' ' -f1)"
-    sed -i "s|^[0-9a-f]* \*$CAPA.squashfs\$|$s *$CAPA.squashfs|" SHA256SUMS
-  fi )
+paso "Sumas de comprobación"
 mapas=()
 while read -r f; do
   f="${f#"$WORK/iso"}"
   mapas+=(-map "$WORK/iso$f" "$f")
-done < <(find "$WORK/iso" -type f ! -name md5sum.txt)
-if [[ -f "$WORK/iso/md5sum.txt" ]]; then
-  ( cd "$WORK/iso"
-    while read -r f; do
-      s="$(md5sum "$f" | cut -d' ' -f1)"
-      sed -i "s|^[0-9a-f]*  ${f//./\\.}\$|$s  $f|" md5sum.txt
-    done < <(find . -type f ! -name md5sum.txt) )
-  mapas+=(-map "$WORK/iso/md5sum.txt" /md5sum.txt)
-fi
+done < <(find "$WORK/iso" -type f ! -name md5sum.txt ! -name sha256sum.txt)
+( cd "$WORK/iso"
+  while read -r f; do
+    m="$(md5sum "$f" | cut -d' ' -f1)"; s="$(sha256sum "$f" | cut -d' ' -f1)"
+    [[ -f md5sum.txt ]] && sed -i "s|^[0-9a-f]*  ${f//./\\.}\$|$m  $f|" md5sum.txt
+    [[ -f sha256sum.txt ]] && sed -i "s|^[0-9a-f]*  ${f//./\\.}\$|$s  $f|" sha256sum.txt
+  done < <(find . -type f ! -name md5sum.txt ! -name sha256sum.txt) )
+for f in md5sum.txt sha256sum.txt; do
+  [[ -f "$WORK/iso/$f" ]] && mapas+=(-map "$WORK/iso/$f" "/$f")
+done
 
 paso "Generar $OUT"
 rm -f "$OUT"
@@ -398,4 +397,5 @@ rm -rf "$WORK/iso"
 ( cd "$(dirname "$OUT")" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256" )
 paso "Listo: $OUT ($(du -h "$OUT" | cut -f1))"
 echo "    Grábala en un USB (p. ej. con  sudo dd if=$OUT of=/dev/sdX bs=4M status=progress oflag=sync,"
-echo "    o con balenaEtcher / Ventoy). En la sesión live, las aplicaciones de la suite están en el menú."
+echo "    o con balenaEtcher / Ventoy). Al arrancar sale el menú de la suite; el panel de las GUI queda"
+echo "    en http://IP-del-equipo/ para cualquier navegador de la red local."

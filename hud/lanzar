@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# lanzar ID: arranca una app del panel de la red local (lo usa suite-app@ID.service, como root).
+# La app corre como el usuario del equipo (el primero normal: «user» en la sesión live, el creado al
+# instalar en el sistema instalado). Las apps de escritorio (tipo x) corren en su propio servidor
+# gráfico virtual (Xvfb :N) con openbox, x11vnc y noVNC (websockify en 127.0.0.1:6100+N).
+set -uo pipefail
+ID="${1:?falta el id de la app}"
+AQUI="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+conf() { python3 -c "import json,sys; a=[x for x in json.load(open('$AQUI/apps.json'))['apps'] if x['id']=='$ID']; print(json.dumps(a[0]) if a else '')"; }
+A="$(conf)"
+[[ -n "$A" ]] || { echo "no existe la app $ID" >&2; exit 1; }
+j() { jq -r "$1" <<<"$A"; }
+TIPO="$(j .tipo)"
+mapfile -t ORDEN < <(jq -r '.orden[]' <<<"$A")
+
+U="$(getent passwd | awk -F: '$3>=1000 && $3<60000 && $7 !~ /(nologin|false)$/ {print $1; exit}')"
+[[ -n "$U" ]] || { echo "no hay ningún usuario normal en el equipo" >&2; exit 1; }
+UID_="$(id -u "$U")"
+H="$(getent passwd "$U" | cut -d: -f6)"
+TOKEN="$(python3 "$AQUI/hud.py" --json >/dev/null 2>&1; cat /run/suite-hud/token 2>/dev/null)"
+ENTORNO=(HOME="$H" USER="$U" LOGNAME="$U" SHELL=/bin/bash LANG="${LANG:-es_ES.UTF-8}"
+         PATH=/usr/local/bin:/usr/bin:/bin INFINITO_GUI_TOKEN="$TOKEN" NO_AT_BRIDGE=1)
+[[ -d /run/user/$UID_ ]] && ENTORNO+=(XDG_RUNTIME_DIR="/run/user/$UID_")
+como() { setpriv --reuid="$UID_" --regid="$(id -g "$U")" --init-groups -- env -i "${ENTORNO[@]}" "$@"; }
+cd "$H" || exit 1
+
+if [[ $TIPO == web ]]; then
+  exec setpriv --reuid="$UID_" --regid="$(id -g "$U")" --init-groups -- env -i "${ENTORNO[@]}" "${ORDEN[@]}"
+fi
+
+# --- app de escritorio en un servidor gráfico virtual
+N="$(j .pantalla)"
+D=":$N"
+VNC=$((5900 + N))
+WS=$((6100 + N))
+hijos=()
+fin() { for p in "${hijos[@]}"; do kill "$p" 2>/dev/null; done; sleep 1; for p in "${hijos[@]}"; do kill -9 "$p" 2>/dev/null; done; }
+trap fin EXIT INT TERM
+rm -f "/tmp/.X$N-lock" "/tmp/.X11-unix/X$N"
+como Xvfb "$D" -screen 0 1600x900x24 -nolisten tcp -ac +extension GLX +extension RANDR -dpi 96 &
+hijos+=($!)
+for _ in $(seq 50); do [[ -S /tmp/.X11-unix/X$N ]] && break; sleep 0.2; done
+[[ -S /tmp/.X11-unix/X$N ]] || { echo "Xvfb no arrancó en $D" >&2; exit 1; }
+ENTORNO+=(DISPLAY="$D")
+# openbox con las ventanas maximizadas y sin bordes (la app ocupa toda la pantalla del navegador)
+OB="$H/.config/suite-hud/openbox-$ID.xml"
+como mkdir -p "$(dirname "$OB")"
+cat > "$OB" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <applications><application class="*" type="normal"><decor>no</decor><maximized>yes</maximized></application></applications>
+  <desktops><number>1</number></desktops>
+</openbox_config>
+XML
+chown "$U:" "$OB"
+como openbox --config-file "$OB" &
+hijos+=($!)
+como x11vnc -display "$D" -rfbport "$VNC" -localhost -forever -shared -nopw -quiet -noxdamage -xkb -noxrecord -noxfixes -ncache 0 &
+hijos+=($!)
+como websockify --web /usr/share/novnc "127.0.0.1:$WS" "127.0.0.1:$VNC" &
+hijos+=($!)
+como "${ORDEN[@]}"
+r=$?
+echo "$ID terminó (código $r)"
+exit "$r"

@@ -1,0 +1,32 @@
+{
+  "_comentario": "Apps del panel de la red local. tipo web: su propia interfaz web (puerto local, se publica tal cual en puerto_lan). tipo x: app de escritorio que corre en un servidor gráfico virtual y se ve en el navegador con noVNC. orden: lo que arranca (como el usuario del equipo). requiere: si no existe, la app no sale.",
+  "apps": [
+    {"id": "infinito", "nombre": "9000 tokens", "desc": "Chat de IA gratis (Infinito), proyectos, agente y ordenador de la IA",
+     "tipo": "web", "puerto_local": 8686, "puerto_lan": 8101, "ruta": "/app/#t={token}",
+     "orden": ["/usr/local/bin/infinito", "gui", "--no-open"], "requiere": "/usr/local/bin/infinito", "icono": "💬"},
+    {"id": "avatares", "nombre": "Editor de avatares", "desc": "Infinito Avatares: crear y animar los avatares de 9000 tokens",
+     "tipo": "web", "puerto_local": 8687, "puerto_lan": 8102, "ruta": "/app/#t={token}&editor=1",
+     "orden": ["/usr/local/bin/infinito", "avatares", "--no-open"], "requiere": "/usr/local/bin/infinito", "icono": "🎭"},
+    {"id": "freellmapi", "nombre": "FreeLLMAPI", "desc": "Panel de la API de IA gratis: claves de proveedores, modelos, registros",
+     "tipo": "web", "puerto_local": 3001, "puerto_lan": 8103, "ruta": "/", "quitar_csp": true,
+     "orden": ["/usr/local/bin/infinito", "serve"], "requiere": "/usr/local/bin/infinito", "icono": "🔑"},
+    {"id": "oficina", "nombre": "Oficina", "desc": "Agente IA (Nexus-Office): agentes, memoria, documentos, bolsa, mundo…",
+     "tipo": "web", "puerto_local": 8775, "puerto_lan": 8104, "ruta": "/",
+     "orden": ["/usr/local/bin/oficina", "run"], "requiere": "/usr/local/bin/oficina", "icono": "🏢"},
+    {"id": "programador", "nombre": "Programador", "desc": "CodeForge: programador autónomo con IA",
+     "tipo": "web", "puerto_local": 7860, "puerto_lan": 8105, "ruta": "/",
+     "orden": ["/usr/local/bin/programador", "webui"], "requiere": "/usr/local/bin/programador", "icono": "🛠️"},
+    {"id": "herrero", "nombre": "Herrero", "desc": "Oficina técnica de estructuras metálicas",
+     "tipo": "x", "pantalla": 11, "puerto_lan": 8111,
+     "orden": ["/usr/local/bin/herrero"], "requiere": "/usr/local/bin/herrero", "icono": "🏗️"},
+    {"id": "director", "nombre": "Director de rol", "desc": "Partidas de rol con IA local: voces, mapas, música",
+     "tipo": "x", "pantalla": 12, "puerto_lan": 8112,
+     "orden": ["/usr/local/bin/director-de-rol"], "requiere": "/usr/local/bin/director-de-rol", "icono": "🐉"},
+    {"id": "juegos", "nombre": "Juegos Reunidos", "desc": "Bloques, Punto de cruz, juegos de DOS y más",
+     "tipo": "x", "pantalla": 13, "puerto_lan": 8113,
+     "orden": ["/usr/local/bin/juegos-x11"], "requiere": "/usr/local/bin/juegos-x11", "icono": "🎮"},
+    {"id": "langgraph", "nombre": "LangGraph Chat", "desc": "Chat con un agente LangGraph (Ollama o API compatible con OpenAI)",
+     "tipo": "x", "pantalla": 14, "puerto_lan": 8114,
+     "orden": ["/usr/local/bin/langgraph-chat"], "requiere": "/usr/local/bin/langgraph-chat", "icono": "🕸️"}
+  ]
+}

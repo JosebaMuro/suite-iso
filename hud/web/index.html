@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suite · panel</title>
+<style>
+  :root { --fondo:#0e121b; --panel:#161c29; --borde:#263043; --texto:#e7ebf3; --tenue:#8d98ad; --acento:#e8a33d; --ok:#4cc38a; --mal:#e5604f; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--fondo); color:var(--texto); font:15px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; }
+  header { display:flex; align-items:center; gap:.4rem; height:46px; padding:0 .6rem; background:#0a0d14; border-bottom:1px solid var(--borde); overflow-x:auto; }
+  .marca { font-weight:700; letter-spacing:.04em; margin-right:.6rem; white-space:nowrap; }
+  .marca b { color:var(--acento); }
+  .pest { display:flex; align-items:center; gap:.35rem; padding:.35rem .7rem; border:1px solid transparent; border-radius:8px; cursor:pointer; white-space:nowrap; color:var(--tenue); background:none; font:inherit; }
+  .pest:hover { color:var(--texto); background:var(--panel); }
+  .pest.activa { color:var(--texto); background:var(--panel); border-color:var(--borde); }
+  .pest .x { margin-left:.2rem; opacity:.5; padding:0 .2rem; border-radius:4px; }
+  .pest .x:hover { opacity:1; background:#ffffff18; }
+  .sis { margin-left:auto; color:var(--tenue); font-size:.82rem; white-space:nowrap; }
+  main { position:absolute; inset:46px 0 0 0; }
+  .vista { position:absolute; inset:0; display:none; }
+  .vista.activa { display:block; }
+  #inicio { overflow:auto; padding:1.4rem; }
+  h1 { font-size:1.25rem; margin:.2rem 0 1rem; font-weight:600; }
+  .rejilla { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:.9rem; }
+  .tarjeta { background:var(--panel); border:1px solid var(--borde); border-radius:12px; padding:1rem; display:flex; flex-direction:column; gap:.5rem; }
+  .tarjeta .cab { display:flex; align-items:center; gap:.6rem; }
+  .tarjeta .ico { font-size:1.6rem; width:2.2rem; text-align:center; }
+  .tarjeta .nom { font-weight:600; }
+  .tarjeta .desc { color:var(--tenue); font-size:.88rem; flex:1; }
+  .estado { font-size:.78rem; display:inline-flex; align-items:center; gap:.35rem; color:var(--tenue); }
+  .estado::before { content:""; width:.55rem; height:.55rem; border-radius:50%; background:#5a6478; }
+  .estado.activa::before { background:var(--ok); } .estado.arrancando::before { background:var(--acento); animation:lat 1s infinite; } .estado.error::before { background:var(--mal); }
+  @keyframes lat { 50% { opacity:.3; } }
+  .botones { display:flex; gap:.4rem; flex-wrap:wrap; }
+  button.b { font:inherit; font-size:.88rem; border-radius:8px; border:1px solid var(--borde); background:#1e2636; color:var(--texto); padding:.35rem .75rem; cursor:pointer; }
+  button.b:hover { border-color:var(--acento); }
+  button.b.pri { background:var(--acento); border-color:var(--acento); color:#1b1306; font-weight:600; }
+  iframe { width:100%; height:100%; border:0; background:#fff; }
+  .barra { position:absolute; right:.6rem; bottom:.6rem; display:flex; gap:.35rem; opacity:.25; transition:opacity .2s; }
+  .barra:hover { opacity:1; }
+  .nota { color:var(--tenue); font-size:.85rem; margin-top:1.4rem; max-width:62rem; }
+  .nota code { background:#ffffff10; padding:0 .3rem; border-radius:4px; }
+  pre.reg { white-space:pre-wrap; background:#0a0d14; border:1px solid var(--borde); border-radius:8px; padding:.7rem; max-height:50vh; overflow:auto; font-size:.8rem; }
+</style>
+</head>
+<body>
+<header id="cabecera">
+  <span class="marca"><b>Suite</b> · panel</span>
+  <button class="pest activa" data-v="inicio">🏠 Inicio</button>
+  <span id="pestanas" style="display:contents"></span>
+  <span class="sis" id="sis"></span>
+</header>
+<main id="vistas">
+  <section class="vista activa" id="inicio">
+    <h1>Aplicaciones</h1>
+    <div class="rejilla" id="rejilla"></div>
+    <div id="registro"></div>
+    <p class="nota">Cada app se arranca al abrirla y se queda en marcha en el equipo hasta que la pares, aunque cierres su pestaña.
+      Las de escritorio (Herrero, Director de rol, Juegos, LangGraph Chat) se ven por VNC: el sonido sale por los altavoces del equipo de la suite.
+      En la consola del equipo están las mismas apps en modo texto (orden <code>suite</code>).
+      Documentación: <a href="/docs/" style="color:var(--acento)">/docs/</a> · Wifi: <a href="/docs/WIFI.md" style="color:var(--acento)">WIFI.md</a>.</p>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+let apps = [];
+const abiertas = new Map();   // id -> {pest, vista}
+
+function url(a) { return `${location.protocol}//${location.hostname}:${a.puerto}${a.ruta}`; }
+async function api(ruta, metodo = 'GET') {
+  const r = await fetch(ruta, { method: metodo });
+  return r.json();
+}
+function mostrar(v) {
+  document.querySelectorAll('.vista').forEach(e => e.classList.toggle('activa', e.id === v));
+  document.querySelectorAll('.pest').forEach(e => e.classList.toggle('activa', e.dataset.v === v));
+  location.hash = v === 'inicio' ? '' : v;
+}
+$('#cabecera').addEventListener('click', e => {
+  const x = e.target.closest('.x'); const p = e.target.closest('.pest');
+  if (x) { cerrar(x.dataset.id); e.stopPropagation(); return; }
+  if (p) mostrar(p.dataset.v);
+});
+function estadoTxt(e) { return { activa: 'en marcha', arrancando: 'arrancando…', parada: 'parada', error: 'error al arrancar' }[e] || e; }
+
+function pintar() {
+  $('#rejilla').innerHTML = apps.map(a => `
+    <div class="tarjeta">
+      <div class="cab"><span class="ico">${a.icono}</span><div><div class="nom">${a.nombre}</div>
+        <span class="estado ${a.estado}">${estadoTxt(a.estado)}</span></div></div>
+      <div class="desc">${a.desc}</div>
+      <div class="botones">
+        <button class="b pri" data-abrir="${a.id}">Abrir</button>
+        ${a.estado !== 'parada' ? `<button class="b" data-parar="${a.id}">Parar</button>` : ''}
+        <button class="b" data-pestana="${a.id}" title="Abrir en una pestaña nueva del navegador">↗</button>
+        ${a.estado === 'error' ? `<button class="b" data-reg="${a.id}">Registro</button>` : ''}
+      </div>
+    </div>`).join('');
+}
+$('#rejilla').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.abrir) abrir(b.dataset.abrir);
+  if (b.dataset.pestana) abrir(b.dataset.pestana, true);
+  if (b.dataset.parar) { await api(`/api/apps/${b.dataset.parar}/parar`, 'POST'); cerrar(b.dataset.parar); refrescar(); }
+  if (b.dataset.reg) { const r = await api(`/api/registro/${b.dataset.reg}`); $('#registro').innerHTML = `<h1>Registro</h1><pre class="reg"></pre>`; $('#registro pre').textContent = r.texto || '(vacío)'; }
+});
+
+async function esperar(id, seg = 180) {
+  for (let i = 0; i < seg; i++) {
+    const a = (await api('/api/apps')).find(x => x.id === id);
+    if (a && a.estado === 'activa') return a;
+    if (a && a.estado === 'error') return null;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  return null;
+}
+async function abrir(id, nueva = false) {
+  let a = apps.find(x => x.id === id);
+  if (!a) return;
+  const win = nueva ? window.open('about:blank') : null;
+  if (a.estado !== 'activa') {
+    await api(`/api/apps/${id}/arrancar`, 'POST');
+    refrescar();
+    if (win) win.document.body.textContent = `Arrancando ${a.nombre}…`;
+    a = await esperar(id);
+    if (!a) { if (win) win.close(); alert(`${apps.find(x => x.id === id).nombre} no arrancó. Mira su registro.`); refrescar(); return; }
+  }
+  if (win) { win.location = url(a); return; }
+  if (!abiertas.has(id)) {
+    const pest = document.createElement('button');
+    pest.className = 'pest'; pest.dataset.v = 'app-' + id;
+    pest.innerHTML = `${a.icono} ${a.nombre}<span class="x" data-id="${id}" title="Cerrar pestaña">✕</span>`;
+    $('#pestanas').appendChild(pest);
+    const vista = document.createElement('section');
+    vista.className = 'vista'; vista.id = 'app-' + id;
+    vista.innerHTML = `<iframe allow="clipboard-read; clipboard-write; microphone; camera; fullscreen; autoplay" allowfullscreen></iframe>
+      <div class="barra"><button class="b" data-rec>⟳ Recargar</button><button class="b" data-fuera>↗ Pestaña nueva</button></div>`;
+    vista.querySelector('iframe').src = url(a);
+    vista.querySelector('[data-rec]').onclick = () => { vista.querySelector('iframe').src = url(a); };
+    vista.querySelector('[data-fuera]').onclick = () => window.open(url(a));
+    $('#vistas').appendChild(vista);
+    abiertas.set(id, { pest, vista });
+  }
+  mostrar('app-' + id);
+  refrescar();
+}
+function cerrar(id) {
+  const o = abiertas.get(id); if (!o) return;
+  o.pest.remove(); o.vista.remove(); abiertas.delete(id);
+  mostrar('inicio');
+}
+async function refrescar() {
+  try { apps = await api('/api/apps'); pintar(); } catch (e) {}
+}
+async function sistema() {
+  try {
+    const s = await api('/api/sistema');
+    $('#sis').textContent = `${s.equipo}${s.live ? ' (live)' : ''} · ${s.ips.join(' ')} · RAM libre ${(s.ram_libre_mb/1024).toFixed(1)}/${(s.ram_mb/1024).toFixed(1)} GB · carga ${s.carga[0] ?? ''}`;
+  } catch (e) {}
+}
+refrescar(); sistema();
+setInterval(refrescar, 4000); setInterval(sistema, 10000);
+</script>
+</body>
+</html>

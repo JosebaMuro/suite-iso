@@ -1,47 +1,109 @@
 #!/usr/bin/env bash
-# Se ejecuta DENTRO del chroot de la capa base del sistema de Ubuntu MATE (casper/minimal.squashfs,
-# o filesystem.squashfs en las ISO sin capas); lo llama construir-iso.sh. Deja los proyectos de la
-# suite en /opt/suite, con sus accesos en el menú, para que funcionen ya en la sesión live y se
-# copien tal cual al disco al instalar (instalación normal o mínima).
-#
-# No instala paquetes con apt: las capas superiores de la ISO llevan su propia copia de la base
-# de datos de dpkg y la taparían. Todo lo que necesitan los bundles de Flutter (GTK 3, GStreamer,
-# libsecret) ya viene en Ubuntu MATE; curl, si falta, lo pone el primer arranque.
+# Se ejecuta DENTRO del chroot del sistema de la ISO live de Debian (live/filesystem.squashfs); lo
+# llama construir-iso.sh, con red. Deja un Debian en modo texto con:
+#   · firmware para casi cualquier tarjeta wifi, NetworkManager (nmtui) y los paquetes de los proyectos
+#   · los proyectos de la suite en /opt/suite, con sus órdenes en /usr/local/bin
+#   · las TUI de todos los proyectos y el menú «suite», que se abre al entrar en la consola
+#   · el panel único (HUD) que publica las GUI en la red local: http://IP-del-equipo/
+# Lo que se pone aquí está en la sesión live y en el sistema instalado (el instalador copia este sistema).
 #
 #   /tmp/suite-iso/proyectos/herrero.tar.gz   Herrero-linux-x64.tar.gz
-#   /tmp/suite-iso/proyectos/director.tar.gz  DirectorDeRol-linux-x64.tar.gz (opcional)
+#   /tmp/suite-iso/proyectos/director.tar.gz  DirectorDeRol-linux-x64.tar.gz (opcional) y director-src/
 #   /tmp/suite-iso/proyectos/infinito         infinito-linux-x64, 9000 tokens con FreeLLMAPI (opcional)
-#   /tmp/suite-iso/proyectos/juegos.tar.gz    juegos-linux.tar.gz (opcional) y wheels-juegos/ con
-#                                             sus dependencias para el Python de la ISO
+#   /tmp/suite-iso/proyectos/juegos.tar.gz    juegos-linux.tar.gz (opcional)
 #   /tmp/suite-iso/proyectos/oficina.run      Nexus-Office-V-linux-x86_64.run (opcional)
 #   /tmp/suite-iso/proyectos/langgraph.run    LangGraph-Chat_V_amd64.run (opcional)
 #   /tmp/suite-iso/proyectos/programador/     CodeForge ya preparado por construir-iso.sh (opcional)
-#   /tmp/suite-iso/instalar-ubuntu.sh         instalador de la suite (queda en /opt/suite)
-#   /tmp/suite-iso/primer-arranque.sh y .service
-#   /tmp/suite-iso/suite-iso.conf
+#   /tmp/suite-iso/tui/ hud/ docs/ chroot/    lo de este repositorio
+#   /tmp/suite-iso/instalar-ubuntu.sh, suite-iso.conf
 set -euo pipefail
-export LC_ALL=C.UTF-8
+export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
 IN=/tmp/suite-iso
 SUITE=/opt/suite
 
 paso() { echo -e "\e[1;36m  [chroot] $*\e[0m"; }
+falla() { echo "  [chroot] Error: $*" >&2; exit 1; }
 
-paso "Paquetes que necesitan los proyectos"
-for pkg in libgtk-3-0t64 libsecret-1-0 libgstreamer1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-           whiptail jq unzip pciutils sudo wget python3 xdg-utils mate-terminal; do
-  if ! dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'ok installed'; then
-    # nombres antiguos (22.04) sin el sufijo t64
-    dpkg-query -W -f='${Status}' "${pkg%t64}" 2>/dev/null | grep -q 'ok installed' \
-      || echo "  aviso: falta el paquete $pkg en esta ISO" >&2
-  fi
-done
+# ------------------------------------------------------------------ paquetes
+paso "Paquetes de Debian (firmware wifi, red, panel de la LAN y lo que necesitan los proyectos)"
+# que apt no arranque servicios dentro del chroot
+printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+chmod 755 /usr/sbin/policy-rc.d
+# repositorios con contrib, non-free y non-free-firmware (firmware y controladores)
+if [[ -f /etc/apt/sources.list.d/debian.sources ]]; then
+  sed -i -E 's/^Components:.*/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
+else
+  codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+  cat > /etc/apt/sources.list <<SRC
+deb http://deb.debian.org/debian $codename main contrib non-free non-free-firmware
+deb http://deb.debian.org/debian $codename-updates main contrib non-free non-free-firmware
+deb http://security.debian.org/debian-security $codename-security main contrib non-free non-free-firmware
+SRC
+fi
+apt-get update -qq
+kver="$(ls /lib/modules | sort -V | tail -1)"
+paquetes=(
+  # wifi: firmware de casi todos los fabricantes, red y herramientas
+  firmware-linux firmware-linux-nonfree firmware-misc-nonfree firmware-iwlwifi firmware-realtek
+  firmware-atheros firmware-brcm80211 firmware-libertas firmware-mediatek firmware-ti-connectivity
+  firmware-zd1211 firmware-intel-misc firmware-ipw2x00 firmware-ath9k-htc firmware-carl9170 atmel-firmware
+  firmware-bnx2 firmware-bnx2x firmware-cavium firmware-qlogic firmware-netronome firmware-myricom
+  firmware-amd-graphics firmware-intel-graphics firmware-nvidia-graphics firmware-sof-signed bluez-firmware
+  wireless-regdb wpasupplicant iw wireless-tools rfkill network-manager usb-modeswitch modemmanager
+  # consola y TUI
+  locales console-setup kbd gpm whiptail dialog less nano htop
+  python3 python3-venv python3-pip python3-textual python3-httpx python3-websockets python3-yaml
+  curl wget jq unzip zip xz-utils pciutils usbutils sudo git ca-certificates openssl
+  # sonido (voces de Director, música, juegos) y multimedia (vídeos de los avatares)
+  alsa-utils pipewire-audio wireplumber mpv ffmpeg
+  # lo que necesitan las apps gráficas (Flutter, Tauri, pygame) aunque se vean por el panel
+  libgtk-3-0t64 libsecret-1-0 libgstreamer1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+  gstreamer1.0-alsa gstreamer1.0-pipewire gstreamer1.0-libav libwebkit2gtk-4.1-0 libayatana-appindicator3-1
+  libgl1-mesa-dri libegl1 libgles2 libglu1-mesa mesa-vulkan-drivers libvulkan1 libsdl2-2.0-0
+  fonts-dejavu fonts-noto-core fonts-noto-color-emoji dbus-x11 at-spi2-core xdg-utils zenity dosbox
+  # panel de la LAN: servidor gráfico virtual por app, VNC en el navegador (noVNC) y nginx
+  xvfb xauth x11vnc novnc websockify openbox x11-xserver-utils xdotool nginx-light
+)
+apt-get install -y -qq --no-install-recommends "${paquetes[@]}" >/dev/null
+# Broadcom BCM43xx (controlador wl): se compila para el núcleo de la ISO; si falla, se sigue sin él
+if apt-get install -y -qq --no-install-recommends "linux-headers-$kver" broadcom-sta-dkms >/dev/null 2>&1 \
+    && ls /lib/modules/"$kver"/updates/dkms/wl.ko* >/dev/null 2>&1; then
+  echo "  controlador Broadcom wl compilado para $kver"
+  # wl y los controladores libres de Broadcom no conviven: wl solo para las tarjetas que no tienen otro
+  rm -f /etc/modprobe.d/broadcom-sta-dkms.conf
+else
+  echo "  aviso: no se pudo compilar broadcom-sta (se sigue sin el controlador wl)" >&2
+  apt-get purge -y -qq broadcom-sta-dkms >/dev/null 2>&1 || true
+fi
+apt-get purge -y -qq "linux-headers-$kver" linux-headers-amd64 'linux-kbuild-*' 2>/dev/null >/dev/null || true
+apt-get autoremove -y -qq >/dev/null || true
+# el sistema no arranca servicios gráficos ni nginx por su cuenta: los lleva el panel
+systemctl disable nginx.service >/dev/null 2>&1 || true
+rm -f /etc/nginx/sites-enabled/default
 
+paso "Idioma español"
+sed -i -E 's/^# *(es_ES.UTF-8 UTF-8)/\1/' /etc/locale.gen
+locale-gen >/dev/null
+update-locale LANG=es_ES.UTF-8 >/dev/null 2>&1 || true
+
+paso "Red: NetworkManager gestiona cable y wifi (nmtui)"
+mkdir -p /etc/NetworkManager/conf.d
+cat > /etc/NetworkManager/conf.d/10-suite.conf <<'NM'
+[ifupdown]
+managed=true
+
+[device]
+wifi.scan-rand-mac-address=no
+NM
+systemctl enable NetworkManager.service >/dev/null 2>&1 || true
+
+# ------------------------------------------------------------------ proyectos
 instalar_bundle() { # instalar_bundle ID TAR
   local id="$1" tar="$2" tmp top
   tmp="$(mktemp -d)"
   tar -xzf "$tar" -C "$tmp"
   top="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -1)"
-  [[ -n "$top" ]] || { echo "el paquete $tar está vacío" >&2; exit 1; }
+  [[ -n "$top" ]] || falla "el paquete $tar está vacío"
   rm -rf "${SUITE:?}/$id"
   mkdir -p "$SUITE"
   mv "$top" "$SUITE/$id"
@@ -49,39 +111,30 @@ instalar_bundle() { # instalar_bundle ID TAR
   chown -R root:root "$SUITE/$id"
   chmod -R a+rX "$SUITE/$id"
 }
-
-dsk() { # dsk ID NOMBRE COMENTARIO ORDEN ICONO CATEGORÍAS (mismos nombres que instalar-ubuntu.sh)
-  printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=%s\nIcon=%s\nTerminal=false\nCategories=%s\n' \
-    "$2" "$3" "$4" "$5" "$6" > "/usr/share/applications/suite-$1.desktop"
-}
+mkdir -p "$SUITE"
 
 if [[ -f $IN/proyectos/herrero.tar.gz ]]; then
   paso "Herrero en $SUITE/herrero"
   instalar_bundle herrero "$IN/proyectos/herrero.tar.gz"
-  [[ -x $SUITE/herrero/herrero-tui ]] || { echo "el paquete de Herrero no trae herrero-tui" >&2; exit 1; }
+  [[ -x $SUITE/herrero/herrero-tui ]] || falla "el paquete de Herrero no trae herrero-tui"
   ln -sfn "$SUITE/herrero" /opt/herrero
   ln -sf "$SUITE/herrero/herrero-tui" /usr/local/bin/herrero-tui
   [[ -x $SUITE/herrero/herrero ]] && ln -sf "$SUITE/herrero/herrero" /usr/local/bin/herrero
-  dsk herrero "Herrero" "Oficina técnica de estructuras metálicas" /usr/local/bin/herrero \
-    applications-engineering "Office;Engineering;"
-  dsk herrero-tui "Herrero (terminal)" "Herrero en modo texto" "mate-terminal --maximize -x herrero-tui" \
-    utilities-terminal "Office;Engineering;"
 fi
 
 if [[ -f $IN/proyectos/director.tar.gz ]]; then
   paso "Director de rol en $SUITE/director"
   instalar_bundle director "$IN/proyectos/director.tar.gz"
   exe="$(find "$SUITE/director" -maxdepth 1 -type f -executable ! -name '*.so*' | head -1)"
-  [[ -n "$exe" ]] || { echo "el paquete de Director de rol no trae ejecutable" >&2; exit 1; }
+  [[ -n "$exe" ]] || falla "el paquete de Director de rol no trae ejecutable"
   ln -sf "$exe" /usr/local/bin/director-de-rol
-  dsk director "Director de rol" "Partidas de rol con IA local" /usr/local/bin/director-de-rol \
-    applications-games "Game;RolePlaying;"
 fi
 
 if [[ -f $IN/proyectos/infinito ]]; then
   # 9000 tokens: un solo binario con Node.js y FreeLLMAPI pegados al final; la primera vez que
-  # cada usuario lo abre los descomprime, sin internet, en su ~/.infinito
-  paso "9000 tokens (Infinito) y FreeLLMAPI en $SUITE/infinito"
+  # cada usuario lo abre los descomprime, sin internet, en su ~/.infinito. El mismo binario es el
+  # editor de avatares (infinito avatares)
+  paso "9000 tokens (Infinito), FreeLLMAPI y el editor de avatares en $SUITE/infinito"
   rm -rf "${SUITE:?}/infinito"
   mkdir -p "$SUITE/infinito"
   install -m 0755 "$IN/proyectos/infinito" "$SUITE/infinito/infinito"
@@ -90,33 +143,19 @@ if [[ -f $IN/proyectos/infinito ]]; then
   cat > /usr/local/bin/freellmapi <<'WRAP'
 #!/bin/sh
 # FreeLLMAPI de la suite (lo trae 9000 tokens · Infinito): API compatible con OpenAI en
-# http://localhost:3001/v1 y su panel en http://localhost:3001. Se para con Ctrl+C.
-( for _ in $(seq 180); do
-    sleep 1
-    if wget -q --spider --no-proxy --timeout=2 http://127.0.0.1:3001 2>/dev/null; then
-      [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && xdg-open http://localhost:3001 >/dev/null 2>&1
-      break
-    fi
-  done ) &
+# http://localhost:3001/v1. Su panel está en el HUD de la red local; en la consola, freellmapi-tui.
 exec /usr/local/bin/infinito serve "$@"
 WRAP
-  chmod 755 /usr/local/bin/freellmapi
-  dsk infinito "9000 tokens" "Chat de IA gratis (Infinito)" "/usr/local/bin/infinito gui" \
-    internet-chat "Network;Chat;Utility;"
-  dsk infinito-tui "9000 tokens (terminal)" "Chat de IA gratis en modo texto" \
-    "mate-terminal --maximize -x /usr/local/bin/infinito tui" utilities-terminal "Network;Chat;Utility;"
-  dsk freellmapi "FreeLLMAPI" "API de IA gratis en localhost:3001 (abre su panel)" \
-    "mate-terminal -x /usr/local/bin/freellmapi" network-server "Network;Development;"
+  printf '#!/bin/sh\n# Editor de avatares de 9000 tokens (Infinito Avatares) en http://127.0.0.1:8687\nexec /usr/local/bin/infinito avatares --no-open "$@"\n' \
+    > /usr/local/bin/infinito-avatares
+  chmod 755 /usr/local/bin/freellmapi /usr/local/bin/infinito-avatares
 fi
 
 if [[ -f $IN/proyectos/juegos.tar.gz ]]; then
   paso "Juegos Reunidos en $SUITE/juegos"
   instalar_bundle juegos "$IN/proyectos/juegos.tar.gz"
-  # venv sin ensurepip (Ubuntu no trae python3-venv de serie): pip sale de su propio wheel
-  python3 -m venv --without-pip "$SUITE/juegos/venv"
-  pipwhl="$(ls "$IN"/proyectos/wheels-juegos/pip-*.whl | head -1)"
-  "$SUITE/juegos/venv/bin/python" "$pipwhl/pip" install -q --disable-pip-version-check --no-warn-script-location \
-    --no-index --find-links "$IN/proyectos/wheels-juegos" juegos-linux
+  python3 -m venv "$SUITE/juegos/venv"
+  "$SUITE/juegos/venv/bin/pip" install -q --disable-pip-version-check --no-warn-script-location "$SUITE/juegos"
   "$SUITE/juegos/venv/bin/python" -c 'import pygame, numpy, PIL, juegos_linux' >/dev/null
   find "$SUITE/juegos/venv" -name __pycache__ -prune -exec rm -rf {} +
   chmod -R a+rX "$SUITE/juegos"
@@ -125,10 +164,6 @@ if [[ -f $IN/proyectos/juegos.tar.gz ]]; then
       > "/usr/local/bin/$b"
     chmod 755 "/usr/local/bin/$b"
   done
-  dsk juegos "Juegos Reunidos" "Bloques, Punto de cruz, DOS y más" /usr/local/bin/juegos-x11 \
-    applications-games "Game;"
-  dsk juegos-tui "Juegos Reunidos (terminal)" "Los juegos en modo texto" \
-    "mate-terminal --maximize -x /usr/local/bin/juegos-tui" utilities-terminal "Game;"
 fi
 
 if [[ -f $IN/proyectos/oficina.run ]]; then
@@ -139,37 +174,37 @@ if [[ -f $IN/proyectos/oficina.run ]]; then
   rm -rf "${SUITE:?}/oficina"
   mkdir -p "$SUITE/oficina"
   linea="$(awk '/^__NEXUS_ARCHIVE__$/{print NR + 1; exit 0}' "$IN/proyectos/oficina.run")"
-  [[ -n "$linea" ]] || { echo "el instalador de Oficina no tiene el formato esperado" >&2; exit 1; }
+  [[ -n "$linea" ]] || falla "el instalador de Oficina no tiene el formato esperado"
   tail -n +"$linea" "$IN/proyectos/oficina.run" | tar -xz -C "$SUITE/oficina" --strip-components=1
   ( cd "$SUITE/oficina" && HOME=/root NEXUS_DATA_DIR=/tmp/suite-iso/nexus-datos \
       bash ./install.sh --offline --skip-extras --modelos=no --no-clean </dev/null )
   rm -rf "$SUITE/oficina/data" "$SUITE/oficina/.cache/hardware-report.json" \
     /root/.local/share/applications/nexus-office.desktop
-  [[ -x $SUITE/oficina/venv/bin/python3 ]] || { echo "Oficina no se instaló" >&2; exit 1; }
+  [[ -x $SUITE/oficina/venv/bin/python3 ]] || falla "Oficina no se instaló"
   chown -R root:root "$SUITE/oficina"
   chmod -R a+rX "$SUITE/oficina"
   cat > /usr/local/bin/oficina <<'WRAP'
 #!/bin/sh
-# Oficina (Agente IA / Nexus-Office) de la suite: http://127.0.0.1:8775 (se abre en el navegador).
+# Oficina (Agente IA / Nexus-Office) de la suite. Sin argumentos arranca su servidor en
+# http://127.0.0.1:8775 (en la red local, por el HUD); con argumentos son los de «python -m nexus»
+# (chat, terminal, bolsa, modelos, motores…). En la consola: oficina-tui.
 # Los datos y los modelos de cada usuario van en ~/.local/share/nexus-office.
 export NEXUS_DATA_DIR="${NEXUS_DATA_DIR:-$HOME/.local/share/nexus-office}"
 cd /opt/suite/oficina || exit 1   # como su start.sh: el paquete nexus está en esa carpeta
-exec ./venv/bin/python3 -m nexus run "$@"
+[ $# -eq 0 ] && set -- run
+exec ./venv/bin/python3 -m nexus "$@"
 WRAP
   chmod 755 /usr/local/bin/oficina
-  dsk oficina "Oficina (Agente IA)" "Oficina de IA local (Nexus-Office) en el navegador" \
-    "mate-terminal -x /usr/local/bin/oficina" "$SUITE/oficina/nexus/web/icon.svg" "Office;"
 fi
 
 if [[ -f $IN/proyectos/langgraph.run ]]; then
   # LangGraph Chat: el .run trae un AppImage (Tauri, con el servidor del agente ya empaquetado).
-  # Se descomprime aquí, porque Ubuntu 24.04 no trae libfuse2 para montarlo; la configuración y
-  # los datos van en ~/.config/LangGraphChat de cada usuario
+  # Se descomprime aquí; la configuración y los datos van en ~/.config/LangGraphChat de cada usuario
   paso "LangGraph Chat en $SUITE/langgraph-chat"
   rm -rf "${SUITE:?}/langgraph-chat"
   tmp="$(mktemp -d)"
   linea="$(awk '/^__PAYLOAD_BELOW__$/{print NR + 1; exit 0}' "$IN/proyectos/langgraph.run")"
-  [[ -n "$linea" ]] || { echo "el instalador de LangGraph Chat no tiene el formato esperado" >&2; exit 1; }
+  [[ -n "$linea" ]] || falla "el instalador de LangGraph Chat no tiene el formato esperado"
   tail -n +"$linea" "$IN/proyectos/langgraph.run" | tar -xz -C "$tmp"
   chmod +x "$tmp/LangGraphChat.AppImage"
   ( cd "$tmp" && ./LangGraphChat.AppImage --appimage-extract >/dev/null )
@@ -177,12 +212,13 @@ if [[ -f $IN/proyectos/langgraph.run ]]; then
   rm -rf "$tmp"
   chown -R root:root "$SUITE/langgraph-chat"
   chmod -R a+rX "$SUITE/langgraph-chat"
-  [[ -x $SUITE/langgraph-chat/AppRun ]] || { echo "LangGraph Chat no trae AppRun" >&2; exit 1; }
+  [[ -x $SUITE/langgraph-chat/AppRun ]] || falla "LangGraph Chat no trae AppRun"
   ln -sf "$SUITE/langgraph-chat/AppRun" /usr/local/bin/langgraph-chat
+  srv="$(find "$SUITE/langgraph-chat" -type f -name lgchat-server -perm -u+x | head -1)"
+  [[ -n "$srv" ]] || falla "LangGraph Chat no trae el servidor del agente (lgchat-server)"
+  ln -sf "$srv" /usr/local/bin/lgchat-server
   LD_LIBRARY_PATH="$SUITE/langgraph-chat/usr/lib" ldd "$SUITE/langgraph-chat/usr/bin/langgraph-chat" \
-    | grep 'not found' && { echo "faltan bibliotecas para LangGraph Chat" >&2; exit 1; }
-  dsk langgraph-chat "LangGraph Chat" "Chat con un agente LangGraph (Ollama o API compatible con OpenAI)" \
-    /usr/local/bin/langgraph-chat "$SUITE/langgraph-chat/langgraph-chat.png" "Utility;Development;"
+    | grep 'not found' && falla "faltan bibliotecas para LangGraph Chat"
 fi
 
 if [[ -d $IN/proyectos/programador ]]; then
@@ -195,15 +231,15 @@ if [[ -d $IN/proyectos/programador ]]; then
   chown -R root:root "$SUITE/programador"
   chmod -R a+rX "$SUITE/programador"
   LD_LIBRARY_PATH="$SUITE/programador/bin" ldd "$SUITE/programador/bin/llama-server" \
-    | grep 'not found' && { echo "faltan bibliotecas para el llama-server de Programador" >&2; exit 1; }
+    | grep 'not found' && falla "faltan bibliotecas para el llama-server de Programador"
   "$SUITE/programador/bin/llama-server" --version >/dev/null 2>&1 \
-    || { echo "el llama-server de Programador no arranca" >&2; exit 1; }
+    || falla "el llama-server de Programador no arranca"
   PYTHONPATH="$SUITE/programador" "$SUITE/programador/python/bin/python3" -c 'import codeforge, yaml, requests, psutil, PIL'
   cat > /usr/local/bin/programador <<'WRAP'
 #!/bin/sh
-# Programador (CodeForge) de la suite. Sin argumentos abre la WebUI (http://127.0.0.1:7860);
-# con argumentos son los de codeforge (run "tarea", chat, doctor, setup --model...).
-# Los datos de cada usuario van en ~/CodeForge (o en $CODEFORGE_HOME).
+# Programador (CodeForge) de la suite. Sin argumentos arranca la WebUI (http://127.0.0.1:7860; en la
+# red local, por el HUD); con argumentos son los de codeforge (run "tarea", chat, doctor, setup
+# --model…). En la consola: programador-tui. Los datos de cada usuario van en ~/CodeForge.
 B=/opt/suite/programador
 H="${CODEFORGE_HOME:-$HOME/CodeForge}"
 if [ ! -e "$H/codeforge.sh" ]; then
@@ -216,15 +252,9 @@ if [ ! -e "$H/codeforge.sh" ]; then
 fi
 cd "$H" || exit 1
 [ $# -gt 0 ] && exec ./codeforge.sh "$@"
-if ! ls models/*.gguf >/dev/null 2>&1; then
-  echo "Programador aún no tiene modelo de IA: se descarga el adecuado para este equipo (varios GB)."
-  ./codeforge.sh setup --model || echo "No se pudo descargar ahora: hazlo luego desde la WebUI o con  programador setup --model"
-fi
-exec ./codeforge.sh webui --open
+exec ./codeforge.sh webui
 WRAP
   chmod 755 /usr/local/bin/programador
-  dsk programador "Programador (CodeForge)" "Programador autónomo con IA local (llama.cpp)" \
-    "mate-terminal -x /usr/local/bin/programador" applications-development "Development;"
 fi
 
 paso "Comprobar las bibliotecas de los ejecutables"
@@ -232,24 +262,82 @@ falta=0
 # solo los bundles de Flutter: Infinito es estático y Oficina y Juegos traen su propio Python
 bundles=()
 for d in "$SUITE/herrero" "$SUITE/director"; do [[ -d $d ]] && bundles+=("$d"); done
-while read -r b; do
-  # las bibliotecas propias del bundle están en su lib/ (las encuentra por RUNPATH o así)
-  if LD_LIBRARY_PATH="$(dirname "$b")/lib:$(dirname "$b")" ldd "$b" 2>/dev/null | grep 'not found'; then
-    echo "  ^ en $b" >&2; falta=1
-  fi
-done < <(find "${bundles[@]}" -maxdepth 2 -type f \( -name '*.so*' -o -perm -u+x \) ! -name 'libdartjni.so' \
-           -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print)
+if [[ ${#bundles[@]} -gt 0 ]]; then
+  while read -r b; do
+    if LD_LIBRARY_PATH="$(dirname "$b")/lib:$(dirname "$b")" ldd "$b" 2>/dev/null | grep 'not found'; then
+      echo "  ^ en $b" >&2; falta=1
+    fi
+  done < <(find "${bundles[@]}" -maxdepth 2 -type f \( -name '*.so*' -o -perm -u+x \) ! -name 'libdartjni.so' \
+             -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print)
+fi
 # (libdartjni.so pide libjvm.so: es de Android y en Linux no se carga)
-[[ $falta == 0 ]] || { echo "faltan bibliotecas en la ISO para los bundles" >&2; exit 1; }
+[[ $falta == 0 ]] || falla "faltan bibliotecas en la ISO para los bundles"
+
+# ------------------------------------------------------------------ TUI, menú y panel
+paso "TUI de la suite en $SUITE/tui"
+rm -rf "${SUITE:?}/tui"
+cp -r "$IN/tui" "$SUITE/tui"
+find "$SUITE/tui" -name __pycache__ -prune -exec rm -rf {} +
+for t in freellmapi-tui oficina-tui langgraph-tui programador-tui; do
+  printf '#!/bin/sh\nexport PYTHONPATH=%s/tui${PYTHONPATH:+:$PYTHONPATH}\nexec python3 -m suite_tui.%s "$@"\n' \
+    "$SUITE" "${t%-tui}" > "/usr/local/bin/$t"
+  chmod 755 "/usr/local/bin/$t"
+done
+PYTHONPATH="$SUITE/tui" python3 -c 'import suite_tui.freellmapi, suite_tui.oficina, suite_tui.langgraph, suite_tui.programador' \
+  || falla "las TUI de la suite no se pueden importar"
+install -m 0755 "$SUITE/tui/suite" /usr/local/bin/suite
+install -m 0755 "$SUITE/tui/suite-wifi" /usr/local/bin/suite-wifi
+
+if [[ -d $IN/proyectos/director-src ]]; then
+  paso "TUI de Director de rol (director-tui)"
+  bash "$IN/chroot/director-tui.sh" "$IN/proyectos/director-src" "$SUITE/director-tui" \
+    || falla "no se pudo compilar director-tui"
+  ln -sf "$SUITE/director-tui/director-tui" /usr/local/bin/director-tui
+fi
+
+paso "Panel de la red local (HUD) en $SUITE/hud"
+rm -rf "${SUITE:?}/hud"
+cp -r "$IN/hud" "$SUITE/hud"
+chmod 755 "$SUITE/hud/lanzar" "$SUITE/hud/hud.py" "$SUITE/hud/suite-hud"
+ln -sf "$SUITE/hud/suite-hud" /usr/local/bin/suite-hud
+python3 "$SUITE/hud/hud.py" --nginx > /etc/nginx/conf.d/suite-hud.conf
+mkdir -p /etc/suite
+nginx -t -q || falla "la configuración de nginx del panel no es válida"
+install -m 0644 "$SUITE/hud/suite-hud.service" /etc/systemd/system/suite-hud.service
+install -m 0644 "$SUITE/hud/suite-app@.service" /etc/systemd/system/suite-app@.service
+systemctl enable suite-hud.service >/dev/null 2>&1 \
+  || ln -sf /etc/systemd/system/suite-hud.service /etc/systemd/system/multi-user.target.wants/suite-hud.service
+
+paso "Documentación en $SUITE/docs"
+rm -rf "${SUITE:?}/docs"
+cp -r "$IN/docs" "$SUITE/docs"
+
+paso "Consola: el menú de la suite se abre al entrar en tty1"
+install -m 0644 "$IN/chroot/suite-menu.sh" /etc/profile.d/zz-suite-menu.sh
+cat > /etc/motd <<'MOTD'
+
+  Suite · Debian en modo texto
+  ─────────────────────────────
+  suite            menú con las TUI de todos los proyectos, la red y el panel
+  suite-wifi       conectarse a una wifi (o nmtui)
+  suite-hud        estado del panel de la red local (las GUI en http://IP-de-este-equipo/)
+  Documentación:   /opt/suite/docs   (wifi: /opt/suite/docs/WIFI.md)
+
+MOTD
+# ratón en la consola para las TUI
+systemctl enable gpm.service >/dev/null 2>&1 || true
 
 paso "Instalador de la suite y configuración del primer arranque"
 install -m 0755 "$IN/instalar-ubuntu.sh" "$SUITE/instalar-ubuntu.sh"
 mkdir -p "$SUITE/iso"
-install -m 0755 "$IN/primer-arranque.sh" "$SUITE/iso/primer-arranque.sh"
+install -m 0755 "$IN/chroot/primer-arranque.sh" "$SUITE/iso/primer-arranque.sh"
 install -m 0644 "$IN/suite-iso.conf" /etc/suite-iso.conf
-install -m 0644 "$IN/suite-primer-arranque.service" /etc/systemd/system/suite-primer-arranque.service
+install -m 0644 "$IN/chroot/suite-primer-arranque.service" /etc/systemd/system/suite-primer-arranque.service
 mkdir -p /etc/systemd/system/multi-user.target.wants
 ln -sf /etc/systemd/system/suite-primer-arranque.service \
   /etc/systemd/system/multi-user.target.wants/suite-primer-arranque.service
 
-
+paso "Limpieza"
+apt-get clean
+rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /root/.cache /tmp/suite-iso/nexus-datos
+rm -f /usr/sbin/policy-rc.d

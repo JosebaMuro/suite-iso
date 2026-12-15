@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# Primer arranque del Ubuntu MATE instalado desde la ISO de la suite (no se ejecuta en live).
+# Primer arranque del Debian instalado desde la ISO de la suite (no se ejecuta en live).
 # Herrero y Director de rol ya vienen instalados en /opt/suite; aquí se hace lo que depende
 # del equipo y del usuario creado en la instalación:
 #   · el usuario entra en los grupos video y render (gráfica para la IA)
-#   · controlador NVIDIA si hay gráfica NVIDIA (ubuntu-drivers, versión de escritorio)
+#   · controlador NVIDIA si hay gráfica NVIDIA (paquete nvidia-driver de Debian, de non-free)
 #   · paquete CUDA de Herrero (cuando el controlador ya funciona, tras reiniciar)
 #   · modelos de IA de Herrero
-#   · DOSBox y zenity para Juegos (juegos de DOS y diálogo de archivos)
 #   · Oficina pasa a ser del usuario, para que pueda añadir los extras de su equipo
 # Si falta la red o la gráfica aún no está lista, lo pendiente se reintenta en el siguiente
 # arranque. Registro: /var/log/suite-primer-arranque.log
 set -uo pipefail
 # en la sesión live no hay nada que hacer (el servicio ya lo evita; por si se lanza a mano)
-if [[ -e /var/log/casper.log || -e /run/casper-md5check.json ]]; then exit 0; fi
+if grep -qw 'boot=live' /proc/cmdline || [[ -d /run/live/medium ]]; then exit 0; fi
 MARCA=/var/lib/suite/primer-arranque.hecho
 LOG=/var/log/suite-primer-arranque.log
 mkdir -p /var/lib/suite
@@ -31,7 +30,7 @@ H="$(getent passwd "$U" | cut -d: -f6)"
 as_user() { sudo -u "$U" -H -- "$@"; }
 echo "usuario: $U ($H)"
 
-usermod -aG video,render "$U" 2>/dev/null || true
+usermod -aG video,render,audio,netdev "$U" 2>/dev/null || true
 
 red=0
 for _ in $(seq 60); do
@@ -44,19 +43,6 @@ pendiente=0
 
 hecho() { [[ -f /var/lib/suite/$1 ]]; }
 marcar() { touch "/var/lib/suite/$1"; }
-
-# curl lo usa el instalador completo de la suite (/opt/suite/instalar-ubuntu.sh); DOSBox y zenity,
-# los juegos de DOS y el diálogo de archivos de Juegos
-paquetes=()
-command -v curl >/dev/null || paquetes+=(curl)
-if [[ -x /usr/local/bin/juegos ]] && ! hecho paquetes-juegos; then paquetes+=(dosbox zenity libsdl2-2.0-0); fi
-if [[ ${#paquetes[@]} -gt 0 ]]; then
-  if [[ $red == 1 ]] && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${paquetes[@]}"; then
-    marcar paquetes-juegos
-  else
-    pendiente=1
-  fi
-fi
 
 if [[ -d /opt/suite/oficina ]] && ! hecho oficina-usuario; then
   chown -R "$U:" /opt/suite/oficina && marcar oficina-usuario
@@ -76,10 +62,10 @@ if [[ $WITH_NVIDIA == 1 ]] && has_nvidia_pci; then
   if nvidia_ok; then
     echo "controlador NVIDIA funcionando"
   elif ! hecho nvidia-instalado; then
-    if [[ $red == 1 ]] && command -v ubuntu-drivers >/dev/null; then
-      echo "instalando el controlador NVIDIA recomendado"
+    if [[ $red == 1 ]]; then
+      echo "instalando el controlador NVIDIA de Debian (nvidia-driver, con DKMS para este núcleo)"
       apt-get update -qq || true
-      if DEBIAN_FRONTEND=noninteractive ubuntu-drivers install; then
+      if DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "linux-headers-$(uname -r)" nvidia-driver firmware-misc-nonfree; then
         marcar nvidia-instalado
         echo "controlador instalado: el paquete CUDA de Herrero se instala tras reiniciar"
       fi
