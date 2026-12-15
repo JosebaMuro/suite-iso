@@ -1,0 +1,25 @@
+name: director_api
+description: Servidor local (API JSON) con la logica de Director de rol, para su TUI en modo texto.
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: ^3.14.0
+dependencies:
+  flutter:
+    path: stub/flutter
+  path: ^1.9.1
+  http: ^1.6.0
+  archive: ^4.6.0
+  sqlite3: ^3.9.1
+  llamadart: 0.19.7
+  image: ^4.5.0
+
+# Igual que la app: solo llama.cpp, con CPU y Vulkan en Linux x64.
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_runtimes: [llama_cpp]
+      llamadart_native_backends:
+        platforms:
+          linux-x64:
+            backends: [cpu, vulkan]

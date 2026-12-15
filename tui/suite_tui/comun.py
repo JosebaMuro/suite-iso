@@ -155,6 +155,12 @@ class Tabla(DataTable):
         for _, titulo in self.columnas:
             self.add_column(titulo)
 
+    def cambiar_columnas(self, columnas: list[tuple[str, str]]) -> None:
+        self.clear(columns=True)
+        self.columnas = columnas
+        for _, titulo in columnas:
+            self.add_column(titulo)
+
     def cargar(self, filas: list[dict]) -> None:
         self.filas = list(filas)
         self.clear()

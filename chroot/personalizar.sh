@@ -8,7 +8,7 @@
 # Lo que se pone aquí está en la sesión live y en el sistema instalado (el instalador copia este sistema).
 #
 #   /tmp/suite-iso/proyectos/herrero.tar.gz   Herrero-linux-x64.tar.gz
-#   /tmp/suite-iso/proyectos/director.tar.gz  DirectorDeRol-linux-x64.tar.gz (opcional) y director-src/
+#   /tmp/suite-iso/proyectos/director.tar.gz  DirectorDeRol-linux-x64.tar.gz (opcional) y director-tui.tar.gz (su motor)
 #   /tmp/suite-iso/proyectos/infinito         infinito-linux-x64, 9000 tokens con FreeLLMAPI (opcional)
 #   /tmp/suite-iso/proyectos/juegos.tar.gz    juegos-linux.tar.gz (opcional)
 #   /tmp/suite-iso/proyectos/oficina.run      Nexus-Office-V-linux-x86_64.run (opcional)
@@ -53,6 +53,7 @@ paquetes=(
   # consola y TUI
   locales console-setup kbd gpm whiptail dialog less nano htop
   python3 python3-venv python3-pip python3-textual python3-httpx python3-websockets python3-yaml
+  poppler-utils xdg-user-dirs
   curl wget jq unzip zip xz-utils pciutils usbutils sudo git ca-certificates openssl
   # sonido (voces de Director, música, juegos) y multimedia (vídeos de los avatares)
   alsa-utils pipewire-audio wireplumber mpv ffmpeg
@@ -290,11 +291,35 @@ PYTHONPATH="$SUITE/tui" python3 -c 'import suite_tui.freellmapi, suite_tui.ofici
 install -m 0755 "$SUITE/tui/suite" /usr/local/bin/suite
 install -m 0755 "$SUITE/tui/suite-wifi" /usr/local/bin/suite-wifi
 
-if [[ -d $IN/proyectos/director-src ]]; then
+if [[ -f $IN/proyectos/director-tui.tar.gz ]]; then
+  # motor de director-tui: la logica de Director de rol (sin Flutter) compilada con Dart; usa los mismos
+  # datos y ajustes que la app grafica
   paso "TUI de Director de rol (director-tui)"
-  bash "$IN/chroot/director-tui.sh" "$IN/proyectos/director-src" "$SUITE/director-tui" \
-    || falla "no se pudo compilar director-tui"
-  ln -sf "$SUITE/director-tui/director-tui" /usr/local/bin/director-tui
+  rm -rf "${SUITE:?}/director-tui"
+  mkdir -p "$SUITE/director-tui"
+  tar -xzf "$IN/proyectos/director-tui.tar.gz" -C "$SUITE/director-tui"
+  # las bibliotecas vienen duplicadas (libx.so y libx.so.0): una queda como enlace
+  for f in "$SUITE"/director-tui/lib/*.so.0; do
+    [[ -f $f ]] || continue
+    b="${f%.0}"
+    if cmp -s "$f" "$b"; then ln -sf "$(basename "$f")" "$b"; fi
+  done
+  [[ -x $SUITE/director-tui/bin/director_api ]] || falla "director-tui no trae su motor"
+  if LD_LIBRARY_PATH="$SUITE/director-tui/lib" ldd "$SUITE/director-tui/bin/director_api" | grep -q 'not found'; then
+    falla "al motor de director-tui le faltan bibliotecas"
+  fi
+  cat > /usr/local/bin/director-tui <<FIN
+#!/bin/sh
+# Director de rol en modo texto: misma logica y mismos datos que la app grafica
+export DIRECTOR_API="$SUITE/director-tui/bin/director_api"
+export DIRECTOR_GUI="$SUITE/director"
+export DIRECTOR_FREELLMAPI="\${DIRECTOR_FREELLMAPI:-$SUITE/director/freellmapi}"
+export DIRECTOR_RECURSOS="$SUITE/director/data/flutter_assets"
+export PYTHONPATH=$SUITE/tui\${PYTHONPATH:+:\$PYTHONPATH}
+exec python3 -m suite_tui.director "\$@"
+FIN
+  chmod 0755 /usr/local/bin/director-tui
+  PYTHONPATH="$SUITE/tui" python3 -c 'import suite_tui.director' || falla "la TUI de Director de rol no carga"
 fi
 
 paso "Panel de la red local (HUD) en $SUITE/hud"

@@ -23,7 +23,7 @@
 #   --salida FICHERO    ISO resultante (por defecto debian-live-V-suite-amd64.iso)
 #   --herrero TAR       Herrero-linux-x64.tar.gz ya descargado
 #   --director TAR      DirectorDeRol-linux-x64.tar.gz ya descargado
-#   --director-src CARPETA  código de Rol-master ya descargado (para compilar director-tui)
+#   --director-src CARPETA  código de Rol-master ya descargado (para compilar el motor de director-tui)
 #   --infinito BIN      infinito-linux-x64 (9000 tokens, versión completa) ya descargado
 #   --juegos TAR        juegos-linux.tar.gz ya descargado
 #   --oficina RUN       Nexus-Office-V-linux-x86_64.run ya descargado
@@ -114,8 +114,8 @@ done
 
 [[ $EUID -eq 0 ]] || fallo "ejecútalo con sudo (hace falta para el chroot)"
 [[ "$(uname -m)" == x86_64 ]] || fallo "hay que construirla en un equipo x86-64"
-for t in xorriso unsquashfs mksquashfs curl sha256sum md5sum chroot; do
-  command -v "$t" >/dev/null || fallo "falta $t: sudo apt install xorriso squashfs-tools curl"
+for t in xorriso unsquashfs mksquashfs curl unzip sha256sum md5sum chroot; do
+  command -v "$t" >/dev/null || fallo "falta $t: sudo apt install xorriso squashfs-tools curl unzip"
 done
 mkdir -p "$WORK"
 WORK="$(cd "$WORK" && pwd)"
@@ -327,7 +327,31 @@ poner() { ln -f "$1" "$2" 2>/dev/null || cp "$1" "$2"; }
 poner "$HERRERO_TAR" "$IN/proyectos/herrero.tar.gz"
 if [[ $WITH_DIRECTOR == 1 ]]; then
   poner "$DIRECTOR_TAR" "$IN/proyectos/director.tar.gz"
-  cp -a "$DIRECTOR_SRC" "$IN/proyectos/director-src"
+  # director-tui: la lógica de Director de rol (sin Flutter) compilada con Dart como servidor local
+  paso "Compilar el motor de director-tui con la lógica de Director de rol"
+  if ! command -v dart >/dev/null; then
+    DARTV="$(curl -fsSL https://storage.googleapis.com/dart-archive/channels/stable/release/latest/VERSION \
+      | grep -o '"version": *"[^"]*"' | cut -d'"' -f4)"
+    [[ -n "$DARTV" ]] || fallo "no se pudo saber la última versión de Dart"
+    if [[ ! -x $DL/dart-sdk/bin/dart || "$(cat "$DL/dart-sdk/version" 2>/dev/null)" != "$DARTV" ]]; then
+      dl "https://storage.googleapis.com/dart-archive/channels/stable/release/$DARTV/sdk/dartsdk-linux-x64-release.zip" \
+        "$DL/dart-sdk.zip" || fallo "no se pudo descargar Dart $DARTV"
+      rm -rf "$DL/dart-sdk"
+      unzip -q "$DL/dart-sdk.zip" -d "$DL"
+    fi
+    export PATH="$DL/dart-sdk/bin:$PATH"
+  fi
+  ok "Dart $(dart --version 2>&1 | grep -o '[0-9][0-9.]*' | head -1)"
+  DT="$DL/director-tui-build"
+  rm -rf "$DT"
+  cp -a "$HERE/director-tui" "$DT"
+  rm -rf "$DT/.dart_tool" "$DT/build" "$DT/lib/rol"
+  bash "$DT/tool/preparar.sh" "$DIRECTOR_SRC"
+  (cd "$DT" && dart pub get && dart build cli -t bin/director_api.dart -o build) \
+    || fallo "no se pudo compilar el motor de director-tui"
+  cp "$DT/lib/rol/VERSION" "$DT/build/bundle/bin/VERSION"
+  tar -czf "$IN/proyectos/director-tui.tar.gz" -C "$DT/build/bundle" .
+  ok "director-tui: $(du -sh "$DT/build/bundle" | cut -f1) (Rol-master $(cat "$DT/lib/rol/VERSION"))"
 fi
 if [[ $WITH_INFINITO == 1 ]]; then poner "$INFINITO_BIN" "$IN/proyectos/infinito"; fi
 if [[ $WITH_JUEGOS == 1 ]]; then poner "$JUEGOS_TAR" "$IN/proyectos/juegos.tar.gz"; fi
