@@ -1,0 +1,34 @@
+name: Explorar Debian live (temporal)
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/explorar.yml']
+jobs:
+  explorar:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: ISO
+        run: |
+          sudo apt-get install -y -qq xorriso squashfs-tools >/dev/null
+          b=https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid
+          curl -fsSL $b/SHA256SUMS > sums; cat sums
+          echo "::notice title=sums::$(cat sums | tr '\n' ';')"
+          n=$(awk '/standard\.iso$/{print $2}' sums | head -1)
+          curl -fsSL -o s.iso $b/$n
+          xorriso -indev s.iso -find / -maxdepth 2 2>/dev/null | head -100 > lista
+          echo "::notice title=lista::$(tr '\n' ';' < lista)"
+          xorriso -osirrox on -indev s.iso -extract /live l -extract /boot/grub/grub.cfg grub.cfg -extract /isolinux/live.cfg live.cfg -extract /md5sum.txt md5 -extract /sha256sum.txt sha 2>/dev/null || true
+          ls -la l; echo "::notice title=live::$(ls -la l | tr '\n' ';')"
+          echo "::notice title=grub::$(head -c 3000 grub.cfg | tr '\n' ';')"
+          echo "::notice title=livecfg::$(head -c 2000 live.cfg | tr '\n' ';')"
+          echo "::notice title=sums2::$(head -5 md5 | tr '\n' ';') // $(head -5 sha | tr '\n' ';')"
+          sudo unsquashfs -d r l/filesystem.squashfs >/dev/null
+          echo "::notice title=sys::$(cat r/etc/debian_version) py=$(ls r/usr/bin/python3* | tr '\n' ' ') kern=$(ls r/boot) users=$(grep -c . r/etc/passwd)"
+          echo "::notice title=fw::$(ls r/usr/lib/firmware | tr '\n' ' ' | head -c 3000)"
+          echo "::notice title=pk::$(grep -E 'firmware|network-manager|live-|installer|wpasupplicant|iw ' l/filesystem.packages | tr '\n' ';' | head -c 4000)"
+          echo "::notice title=size::$(du -sh r | cut -f1) sq=$(du -h l/filesystem.squashfs|cut -f1)"
+          ls r/etc/live 2>/dev/null; echo "::notice title=liveconf::$(ls r/etc/live r/lib/live 2>/dev/null | tr '\n' ' ')"
+      - name: Paquetes
+        run: |
+          docker run --rm debian:trixie bash -c 'sed -i "s/Components: main/Components: main contrib non-free non-free-firmware/" /etc/apt/sources.list.d/debian.sources; apt-get update -qq >/dev/null; for p in xpra python3-textual novnc websockify x11vnc xvfb tigervnc-standalone-server openbox matchbox-window-manager nginx-light libwebkit2gtk-4.1-0 libgtk-3-0t64 firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-libertas firmware-mediatek firmware-misc-nonfree firmware-ti-connectivity firmware-zd1211 firmware-intel-misc broadcom-sta-dkms nvidia-driver nvidia-detect dosbox dosbox-staging ffmpeg mpv python3-venv network-manager; do echo "$p=$(apt-cache policy $p | sed -n "s/ *Candidate: //p")"; done' > pk.txt
+          cat pk.txt; echo "::notice title=paquetes::$(tr '\n' ';' < pk.txt)"
