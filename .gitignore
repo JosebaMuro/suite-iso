@@ -1,0 +1,5 @@
+director-tui/.dart_tool/
+director-tui/lib/rol/
+director-tui/build/
+director-tui/pubspec.lock
+__pycache__/

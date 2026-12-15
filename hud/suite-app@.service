@@ -1,0 +1,10 @@
+[Unit]
+Description=Suite · app %i del panel de la red local
+After=network.target suite-hud.service
+
+[Service]
+Type=simple
+ExecStart=/opt/suite/hud/lanzar %i
+KillMode=control-group
+TimeoutStopSec=15
+Restart=no

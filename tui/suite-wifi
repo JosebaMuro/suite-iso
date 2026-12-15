@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Conectarse a una red: estado, wifi con lista de redes, red oculta, cable, desbloquear la tarjeta
+# y nmtui completo. Guía: /opt/suite/docs/WIFI.md
+S=""; [[ $EUID -ne 0 ]] && S=sudo
+estado() {
+  echo "Dispositivos:"; nmcli -f DEVICE,TYPE,STATE,CONNECTION device 2>/dev/null | sed 's/^/  /'
+  echo; echo "Direcciones: $(hostname -I 2>/dev/null)"
+  echo; rfkill list 2>/dev/null | grep -iE 'wireless|wlan|soft|hard' | sed 's/^/  /'
+}
+while true; do
+  op=$(whiptail --title "Red y wifi" --menu "$(estado | head -12)" 28 78 8 \
+    wifi "Conectar a una wifi (lista de redes)" \
+    oculta "Conectar a una wifi oculta" \
+    nmtui "Herramienta completa de red (nmtui)" \
+    desbloquear "Desbloquear la wifi (rfkill) y reiniciar la red" \
+    tarjeta "¿Qué tarjeta tengo y qué controlador usa?" \
+    guia "Guía de la wifi (WIFI.md)" \
+    volver "Volver" 3>&1 1>&2 2>&3) || exit 0
+  case "$op" in
+    wifi)
+      clear; echo "Buscando redes…"; $S nmcli device wifi rescan 2>/dev/null; sleep 3
+      mapfile -t redes < <(nmcli -t -f SSID,SIGNAL,SECURITY device wifi list 2>/dev/null | awk -F: '$1!=""' | sort -t: -k2 -nr | awk -F: '!v[$1]++')
+      if [[ ${#redes[@]} -eq 0 ]]; then whiptail --msgbox "No veo redes wifi. Mira «¿Qué tarjeta tengo?» y la guía." 10 60; continue; fi
+      items=(); for r in "${redes[@]}"; do IFS=: read -r ssid sig sec <<<"$r"; items+=("$ssid" "$sig% ${sec:-abierta}"); done
+      ssid=$(whiptail --title "Redes wifi" --menu "Elige la red" 22 70 12 "${items[@]}" 3>&1 1>&2 2>&3) || continue
+      pass=$(whiptail --title "$ssid" --passwordbox "Contraseña (vacía si es abierta)" 10 60 3>&1 1>&2 2>&3) || continue
+      clear
+      if [[ -n "$pass" ]]; then $S nmcli device wifi connect "$ssid" password "$pass"; else $S nmcli device wifi connect "$ssid"; fi
+      read -rp "Intro para seguir…" _ ;;
+    oculta)
+      ssid=$(whiptail --inputbox "Nombre (SSID) de la red oculta" 10 60 3>&1 1>&2 2>&3) || continue
+      pass=$(whiptail --passwordbox "Contraseña" 10 60 3>&1 1>&2 2>&3) || continue
+      clear; $S nmcli device wifi connect "$ssid" password "$pass" hidden yes; read -rp "Intro para seguir…" _ ;;
+    nmtui) $S nmtui ;;
+    desbloquear) clear; $S rfkill unblock all; $S nmcli radio wifi on; $S systemctl restart NetworkManager; sleep 3; estado; read -rp "Intro para seguir…" _ ;;
+    tarjeta) clear; lspci -nnk 2>/dev/null | grep -iA3 -E 'network|wireless|wi-fi|802\.11'; lsusb 2>/dev/null | grep -iE 'wireless|wlan|802\.11|wi-fi|realtek|ralink|mediatek|atheros'; echo; ip -br link; read -rp "Intro para seguir…" _ ;;
+    guia) less /opt/suite/docs/WIFI.md ;;
+    *) exit 0 ;;
+  esac
+done
