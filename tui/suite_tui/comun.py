@@ -22,6 +22,7 @@ import httpx
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.markup import escape
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (Button, DataTable, Input, Label, Markdown, Select, Static, TextArea)
@@ -243,7 +244,7 @@ class Formulario(ModalScreen[dict | None]):
         with VerticalScroll():
             yield Label(f"[b]{self.titulo}[/b]")
             if self.texto:
-                yield Static(self.texto)
+                yield Static(self.texto, markup=False)
             for c in self.campos:
                 clave, etiqueta, valor = c[0], c[1], c[2] if len(c) > 2 else ""
                 extra = c[3] if len(c) > 3 else None
@@ -286,7 +287,7 @@ class Confirmar(ModalScreen[bool]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Static(self.pregunta)
+            yield Static(self.pregunta, markup=False)
             with Horizontal():
                 yield Button("Sí", id="si", variant="error")
                 yield Button("No", id="no")
@@ -386,6 +387,10 @@ class AppSuite(App):
             self.query_one("#estado", Static).update(texto)
         except Exception:  # noqa: BLE001
             pass
+
+    def notify(self, message: str, **kw: Any) -> None:  # type: ignore[override]
+        # los avisos llevan textos de las apps (errores, rutas): nunca se leen como marcado
+        super().notify(escape(str(message)), **kw)
 
     def error(self, e: Any) -> None:
         self.notify(str(e), severity="error", timeout=8)

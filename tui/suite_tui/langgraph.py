@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 
 import httpx
+from textual.markup import escape
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
@@ -105,7 +106,7 @@ class LangGraph(AppSuite):
                         yield Chat(id="chat")
                         yield Input(placeholder="Escribe y pulsa Intro…", id="entrada")
             with TabPane("Configuración", id="t-config"):
-                yield Static("", id="c-info")
+                yield Static("", id="c-info", markup=False)
                 yield Label("Proveedor")
                 yield Select([("ollama (local)", "ollama"), ("openai (cualquier API compatible)", "openai"),
                               ("demo (sin modelo)", "demo")], id="c-provider", allow_blank=False, value="ollama")
@@ -133,7 +134,7 @@ class LangGraph(AppSuite):
                 yield ConsolaApi(self.cliente, rutas=["GET /ok", "GET /info", "POST /assistants/search",
                                                       "POST /threads/search", "POST /threads", "GET /threads/{id}/state",
                                                       "GET /threads/{id}/history", "POST /runs/search"])
-        yield Static("", id="estado")
+        yield Static("", id="estado", markup=False)
         yield Footer()
 
     CSS = AppSuite.CSS + """
@@ -177,7 +178,7 @@ class LangGraph(AppSuite):
             msgs = ((h.get("values") or {}).get("messages") or [])
             titulo = next((texto_de(m.get("content")) for m in msgs if m.get("type") == "human"), "") or "(vacía)"
             fecha = (h.get("updated_at") or "")[:16].replace("T", " ")
-            item = ListItem(Label(f"{titulo[:30]}\n[dim]{fecha}[/dim]"))
+            item = ListItem(Label(f"{escape(titulo[:30])}\n[dim]{fecha}[/dim]"))
             item.hilo = h["thread_id"]
             await lv.append(item)
 

@@ -113,7 +113,7 @@ class FreeLLMAPI(AppSuite):
                 yield Input(placeholder="Escribe y pulsa Intro…", id="c-entrada")
             with TabPane("API", id="t-api"):
                 yield ConsolaApi(self.cliente, rutas=RUTAS)
-        yield Static("", id="estado")
+        yield Static("", id="estado", markup=False)
         yield Footer()
 
     # ------------------------------------------------------------------ conexión
