@@ -12,7 +12,7 @@
      "orden": ["/usr/local/bin/infinito", "serve"], "requiere": "/usr/local/bin/infinito", "icono": "🔑"},
     {"id": "oficina", "nombre": "Oficina", "desc": "Agente IA (Nexus-Office): agentes, memoria, documentos, bolsa, mundo…",
      "tipo": "web", "puerto_local": 8775, "puerto_lan": 8104, "ruta": "/",
-     "orden": ["/usr/local/bin/oficina", "run"], "requiere": "/usr/local/bin/oficina", "icono": "🏢"},
+     "orden": ["/usr/local/bin/oficina", "run", "--no-browser"], "requiere": "/usr/local/bin/oficina", "icono": "🏢"},
     {"id": "programador", "nombre": "Programador", "desc": "CodeForge: programador autónomo con IA",
      "tipo": "web", "puerto_local": 7860, "puerto_lan": 8105, "ruta": "/",
      "orden": ["/usr/local/bin/programador", "webui"], "requiere": "/usr/local/bin/programador", "icono": "🛠️"},
