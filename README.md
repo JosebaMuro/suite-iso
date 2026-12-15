@@ -1,112 +1,131 @@
-# ISO de Ubuntu MATE con la suite
+# ISO de Debian live con la suite
 
-`construir-iso.sh` (antes en el repositorio Herrero) parte de la ISO oficial de **Ubuntu MATE 24.04.5 LTS** y genera otra igual
-pero con estos proyectos ya instalados, en su última versión publicada:
+`construir-iso.sh` parte de la ISO oficial **Debian live standard** (Debian 13, sin escritorio) y genera otra en
+**modo texto** con estos proyectos ya instalados, en su última versión publicada. Cada uno tiene su **TUI** en la
+consola y su **GUI** se publica en la red local bajo **un único panel** (HUD) en `http://IP-del-equipo/`:
 
-| Proyecto | En el menú | Órdenes |
+| Proyecto | TUI (consola) | GUI en el panel de la red local |
 | --- | --- | --- |
-| **Herrero** | Oficina → Herrero, Herrero (terminal) | `herrero`, `herrero-tui` |
-| **Director de rol** (Rol-master) | Juegos → Director de rol | `director-de-rol` |
-| **9000 tokens** (Infinito) | Internet → 9000 tokens, 9000 tokens (terminal) | `infinito gui`, `infinito tui` |
-| **FreeLLMAPI** (lo trae Infinito) | Internet → FreeLLMAPI (abre su panel) | `freellmapi` (API en `http://localhost:3001/v1`) |
-| **Juegos Reunidos** | Juegos → Juegos Reunidos, Juegos Reunidos (terminal) | `juegos`, `juegos-x11`, `juegos-tui` |
-| **Oficina** (Agente IA / Nexus-Office) | Oficina → Oficina (Agente IA) | `oficina` (`http://127.0.0.1:8775`) |
-| **LangGraph Chat** | Accesorios → LangGraph Chat | `langgraph-chat` (servidor del agente en `:2024`) |
-| **Programador** (CodeForge, [repositorio](https://github.com/JosebaMuro/Programador)) | Programación → Programador (CodeForge) | `programador` (WebUI en `http://127.0.0.1:7860`), `programador run "tarea"` |
+| **Herrero** | `herrero-tui` | Herrero (app gráfica por noVNC) |
+| **Director de rol** (Rol-master) | `director-tui` (nueva) | Director de rol (app gráfica por noVNC: voz, música, imágenes, PDF) |
+| **9000 tokens** (Infinito) | `infinito tui` (con `/avatar` para los avatares) | 9000 tokens (su GUI web) |
+| **Editor de avatares** de 9000 tokens | `/avatar` dentro de `infinito tui` | Editor de avatares (`infinito avatares`) |
+| **FreeLLMAPI** (lo trae Infinito, API en `http://localhost:3001/v1`) | `freellmapi-tui` (nueva) | FreeLLMAPI (su panel web) |
+| **Juegos Reunidos** | `juegos-tui` | Juegos Reunidos (pygame por noVNC) |
+| **Oficina** (Agente IA / Nexus-Office) | `oficina-tui` (nueva) y su Terminal IA (`oficina terminal`) | Oficina (su interfaz web) |
+| **LangGraph Chat** | `langgraph-tui` (nueva) | LangGraph Chat (app Tauri por noVNC) |
+| **Programador** (CodeForge, [repositorio](https://github.com/JosebaMuro/Programador)) | `programador-tui` (nueva) y `programador run "tarea"` | Programador (su WebUI) |
 
-- **En la sesión live** («Probar Ubuntu MATE») ya están en el menú y funcionan sin instalar
-  nada. Los modelos de IA se pueden descargar desde cada app (se pierden al apagar, como todo en
-  live). 9000 tokens se descomprime solo, sin internet, la primera vez que se abre (en
-  `~/.infinito`), Oficina guarda sus datos y modelos en `~/.local/share/nexus-office` y LangGraph
-Chat su configuración en `~/.config/LangGraphChat` (de serie usa Ollama, que no viene en la ISO:
-en sus ajustes se puede poner cualquier API compatible con OpenAI, como el FreeLLMAPI de la
-suite en `http://localhost:3001/v1`). Programador crea `~/CodeForge` la primera vez (su
-configuración, modelos, datos y workspace, con enlaces al programa compartido) y, si aún no hay
-modelo, descarga el adecuado para el equipo antes de abrir la WebUI.
-- **Al instalar** Ubuntu MATE desde esa ISO se copian al disco tal cual. En el primer arranque
-  del sistema instalado, el servicio `suite-primer-arranque` termina la configuración para el
-  usuario que se creó al instalar:
-  - lo añade a los grupos `video` y `render`;
-  - si hay gráfica NVIDIA y aún no tiene controlador, instala el recomendado
-    (`ubuntu-drivers install`, el de escritorio) y, tras reiniciar, el paquete CUDA de Herrero;
-  - descarga los modelos de IA de Herrero;
-  - instala DOSBox y zenity, para los juegos de DOS y el diálogo de archivos de Juegos;
-  - deja `/opt/suite/oficina` a nombre del usuario, para que Oficina pueda añadir los extras de
-    su equipo (voz, NPU…) desde su pantalla *Sistema*.
+## Cómo se usa
 
-  Va en segundo plano (no retrasa el escritorio) y necesita internet; lo que no pueda hacer se
+- **Al arrancar** (live o instalada) la consola abre el **menú de la suite** (`suite`): cada proyecto con su TUI,
+  el panel de la red local, la wifi, la documentación, salir a la consola y apagar. Con `SUITE_SIN_MENU=1` no se abre solo.
+- **Panel de la red local (HUD)**: desde cualquier equipo de la misma red, `http://IP-del-equipo/` (la IP sale en
+  el menú). Cada app se arranca, se para y se abre desde allí, en una pestaña del propio panel o aparte. Las apps
+  web se publican tal cual (puertos 8101–8105) y las gráficas se ven en el navegador con noVNC (8111–8114), cada
+  una en su pantalla virtual. Se le puede poner contraseña desde el menú → Panel → Contraseña (`suite-hud contraseña`).
+- **Las TUI y las GUI comparten el servidor y los datos** de cada app: lo que se hace en una se ve en la otra.
+- **Wifi**: firmware para casi cualquier tarjeta (Intel, Realtek, MediaTek, Atheros, Broadcom —con el controlador
+  `wl` para las que lo necesitan—, Marvell, TI…), NetworkManager y el asistente del menú (`suite-wifi`).
+  Guía completa: [docs/WIFI.md](docs/WIFI.md) (también en el menú → Documentación).
+- **Al instalar** (opción *Install* del arranque) se copia al disco el sistema live tal cual. En el primer arranque
+  del sistema instalado, el servicio `suite-primer-arranque` termina la configuración para el usuario creado:
+  grupos (`video`, `render`, `audio`, `netdev`), controlador NVIDIA y paquete CUDA de Herrero si hay gráfica
+  NVIDIA, modelos de IA de Herrero y `/opt/suite/oficina` a su nombre. Necesita internet; lo que no pueda hacer se
   reintenta en el siguiente arranque. Registro: `/var/log/suite-primer-arranque.log`.
 
-Dónde queda todo: cada proyecto en `/opt/suite/<proyecto>` (`herrero`, `director`, `infinito`,
-`juegos`, con su venv de Python, `oficina`, con su propio Python y los motores de IA para
-cualquier gráfica, `langgraph-chat`, el AppImage ya descomprimido, y `programador`, con su
-Python portable y un `llama-server` compilado de su llama.cpp, portable y con Vulkan), las órdenes en `/usr/local/bin` y el instalador completo de la suite en
-`/opt/suite/instalar-ubuntu.sh`, por si luego se quiere el modo terminal sin escritorio
-(`sudo /opt/suite/instalar-ubuntu.sh`).
+Dónde queda todo: cada proyecto en `/opt/suite/<proyecto>`, las TUI nuevas en `/opt/suite/tui` (Python con
+Textual), el motor de `director-tui` en `/opt/suite/director-tui`, el panel en `/opt/suite/hud` (nginx + servicios
+`suite-hud` y `suite-app@ID`), la documentación en `/opt/suite/docs` y las órdenes en `/usr/local/bin`.
+
+### Las TUI nuevas
+
+Son clientes de la misma API que usa la GUI de cada app (si el servidor no está en marcha lo arrancan, por el panel
+o como proceso propio), así que no se pierde ninguna función: lo que no tiene pantalla propia en la TUI está en su
+pestaña **API**, que llama a cualquier ruta de la app.
+
+- `freellmapi-tui`: estado y clave unificada, claves de los proveedores (añadir, activar, probar), modelos y su
+  orden, ajustes, registros, chat de prueba y API.
+- `oficina-tui`: chat con los agentes en directo (razonamiento, herramientas y aprobaciones), sesiones, agentes y
+  perfiles de oficina, memoria y grafo, documentos (RAG), modelos, herramientas y propuestas, Herrero, Mundo,
+  sistema, modo administrador con PIN, las órdenes de consola de Agente IA (Terminal IA, bolsa, mundo, motores…) y API.
+- `langgraph-tui`: conversaciones con el agente en directo, configuración del modelo (con un botón para usar el
+  FreeLLMAPI de la suite), servidor y API.
+- `programador-tui`: tareas con el agente (plan, acciones, verificación y preguntas en directo), chat, workspace con
+  editor, memoria, grafo, modelos, herramientas, configuración, diagnóstico y API.
+- `director-tui`: campañas (crear con la IA, importar biblia o paquete `.rolpack`, exportar, libro, secuela), partida
+  con el director en directo, tiradas que pide el director resueltas con la ficha, dados, pasar días, notas de
+  mesa, recuerdos fijados, fin de sesión con resumen, PNJ, fichas, tramas, relojes, grafo, biblia, mapas (en texto
+  y en PNG, los mismos que ve la app), documentación, preguntas sobre lo jugado y motor de IA (FreeLLMAPI de la
+  suite, el integrado o un modelo local `.gguf` con llama.cpp). Su motor (`director-tui/`) es la lógica de
+  Rol-master compilada con Dart sin Flutter: se copia de su rama `main` al construir la ISO y usa los mismos datos
+  y ajustes que la app gráfica. La voz, la música, las imágenes y el PDF ilustrado siguen en la app gráfica.
 
 ## Descargar la ISO ya hecha
 
-El workflow **ISO de Ubuntu MATE con la suite** (pestaña *Actions* → *Run workflow*) la construye
-y la publica en la release
-[`iso-ubuntu-mate`](https://github.com/JosebaMuro/suite-iso/releases/tag/iso-ubuntu-mate) en
-partes de 1,9 GB (GitHub no admite ficheros de más de 2 GB). Hay que unirlas:
+El workflow **ISO de Debian live con la suite** (pestaña *Actions* → *Run workflow*, desde `main`) la construye,
+la prueba en una máquina virtual y la publica en la release
+[`iso-debian`](https://github.com/JosebaMuro/suite-iso/releases/tag/iso-debian) en partes de 1,9 GB (GitHub no
+admite ficheros de más de 2 GB). Hay que unirlas:
 
 ```bash
-cat ubuntu-mate-24.04.5-suite-amd64.iso.parte* > ubuntu-mate-24.04.5-suite-amd64.iso
-sha256sum -c ubuntu-mate-24.04.5-suite-amd64.iso.sha256
+cat debian-live-13.*-suite-amd64.iso.parte* > debian-live-suite-amd64.iso
+sha256sum -c debian-live-13.*-suite-amd64.iso.sha256
 ```
 
-En Windows: `copy /b fichero.parte0+fichero.parte1+fichero.parte2 fichero.iso` (todas las
-partes, en orden). Después se graba en un USB con balenaEtcher, Ventoy o `dd`.
+En Windows: `copy /b fichero.parte0+fichero.parte1+fichero.parte2 fichero.iso` (todas las partes, en orden).
+Después se graba en un USB con balenaEtcher, Ventoy o `dd`.
+
+La ISO anterior, con escritorio Ubuntu MATE, sigue en la release
+[`iso-ubuntu-mate`](https://github.com/JosebaMuro/suite-iso/releases/tag/iso-ubuntu-mate).
 
 ## Construirla en tu equipo
 
-En Ubuntu o Debian x86-64, con ≈40 GB libres y conexión:
+En Debian o Ubuntu x86-64, con ≈40 GB libres y conexión:
 
 ```bash
-sudo apt install xorriso squashfs-tools curl python3-pip cmake ninja-build g++ libvulkan-dev glslc spirv-headers
+sudo apt install xorriso squashfs-tools curl unzip python3-pip cmake ninja-build g++ libvulkan-dev glslc spirv-headers
 sudo ./construir-iso.sh
 ```
 
-Descarga la ISO oficial (comprueba su SHA256) y la última versión publicada de cada proyecto
-para Linux (Herrero, Director de rol, `infinito-linux-x64` de 9000 tokens, `juegos-linux.tar.gz`
-y los `.run` de Oficina y LangGraph Chat), baja el código de Programador (rama `main` de
-[JosebaMuro/Programador](https://github.com/JosebaMuro/Programador)), compila su `llama-server` y deja `ubuntu-mate-24.04.5-suite-amd64.iso` en la carpeta actual.
-Tarda entre 30 y 60 minutos, casi todo en comprimir el sistema live. La ISO ocupa ≈9 GB: hace
-falta un USB de 16 GB.
+Descarga la ISO oficial de Debian live standard (comprueba su SHA256) y la última versión publicada de cada
+proyecto para Linux (Herrero, Director de rol, `infinito-linux-x64` de 9000 tokens, `juegos-linux.tar.gz` y los
+`.run` de Oficina y LangGraph Chat), baja el código de Programador y de Rol-master (rama `main`), compila el
+`llama-server` de Programador y el motor de `director-tui` (descarga Dart si no está) y deja
+`debian-live-V-suite-amd64.iso` en la carpeta actual.
 
 | Opción | Qué hace |
 | --- | --- |
-| `--iso FICHERO` | usar una ISO de Ubuntu MATE ya descargada |
-| `--version V` | otra versión de Ubuntu MATE (con `casper/minimal.squashfs` o `filesystem.squashfs`) |
+| `--iso FICHERO` | usar una ISO de Debian live standard ya descargada |
+| `--version V` | otra versión de Debian live (p. ej. `13.8.0`) |
 | `--herrero TAR`, `--director TAR`, `--infinito BIN`, `--juegos TAR`, `--oficina RUN`, `--langgraph RUN` | usar paquetes ya descargados o compilados por ti |
-| `--programador CARPETA` | usar un código de Programador ya descargado en vez de la rama `main` |
+| `--director-src CARPETA`, `--programador CARPETA` | usar un código de Rol-master o de Programador ya descargado en vez de la rama `main` |
 | `--programador-llama CARPETA` | usar un `llama-server` de Programador ya compilado (`installer/build_llama.sh`) |
-| `--instalador FICHERO` | usar un `instalar-ubuntu.sh` de Herrero ya descargado |
-| `--sin-director`, `--sin-infinito`, `--sin-juegos`, `--sin-oficina`, `--sin-langgraph`, `--sin-programador` | sin ese proyecto (Director ≈1 GB menos, Oficina ≈1,8 GB menos) |
+| `--sin-director`, `--sin-infinito`, `--sin-juegos`, `--sin-oficina`, `--sin-langgraph`, `--sin-programador` | sin ese proyecto |
 | `--sin-nvidia`, `--sin-modelos` | que el primer arranque no instale el controlador NVIDIA/CUDA o no descargue modelos |
 | `--rapido` | comprime con zstd: construye bastante antes, la ISO ocupa algo más |
 | `--salida`, `--trabajo` | dónde dejar la ISO y la carpeta de trabajo |
 
-Cómo funciona: Ubuntu MATE 24.04 trae el sistema por capas (`minimal.squashfs` es la base,
-`minimal.standard` la instalación completa y `minimal.standard.live` lo que solo se usa en live).
-El script extrae la capa base, entra con `chroot`, ejecuta `chroot/personalizar.sh` (`/opt/suite`,
-accesos del menú, servicio del primer arranque y comprobación de que no falta ninguna biblioteca),
-la vuelve a comprimir, actualiza tamaños (`install-sources.yaml`, `*.size`) y sumas (`SHA256SUMS`,
-`md5sum.txt`) y rehace la ISO con `xorriso` reutilizando el arranque original (BIOS, UEFI y
-Secure Boot). Al ir en la capa base, las aplicaciones están en la sesión live y en las dos
-opciones del instalador (completa y mínima). No se instala nada con apt: todo lo que necesitan
-los bundles de Flutter (GTK 3, GStreamer, libsecret) ya viene en Ubuntu MATE, Infinito es un
-binario estático, Oficina trae su propio Python, LangGraph Chat sus bibliotecas (el AppImage se
-descomprime porque Ubuntu 24.04 no trae libfuse2 para montarlo) y Juegos usa el Python de la ISO con sus
-dependencias (pygame, numpy, pillow) bajadas antes como wheels e instaladas sin red. Programador
-se prepara fuera del chroot (Python portable de python-build-standalone con sus dependencias y
-`llama-server`) y solo se copia.
+Cómo funciona: la ISO de Debian live trae todo el sistema en `live/filesystem.squashfs`. El script lo extrae,
+entra con `chroot` (con red) y ejecuta `chroot/personalizar.sh`: instala con apt el firmware wifi, NetworkManager,
+las bibliotecas de las apps gráficas y lo del panel (nginx, Xvfb, x11vnc, noVNC), los proyectos en `/opt/suite`,
+las TUI, el panel y el menú, y comprueba que a ningún programa le falta una biblioteca. Después lo vuelve a
+comprimir, actualiza `filesystem.packages` y las sumas (`md5sum.txt`, `sha256sum.txt`), pone el arranque en español
+(teclado, idioma y zona horaria) y rehace la ISO con `xorriso` reutilizando el arranque original (BIOS y UEFI). El
+instalador de Debian copia ese mismo sistema al disco.
+
+`pruebas/probar-iso.sh ISO CARPETA` arranca la ISO en QEMU, espera al panel, arranca cada app desde él, comprueba
+que se ve por su puerto, abre las TUI desde el menú y deja capturas e informe (lo hace el workflow en cada cambio).
 
 ## Contenido del repositorio
 
 | | |
 | --- | --- |
 | `construir-iso.sh` | construye la ISO |
-| `chroot/` | lo que se ejecuta dentro del sistema de la ISO (`personalizar.sh`) y el servicio del primer arranque |
-| `.github/workflows/iso.yml` | construye y publica la ISO (se lanza a mano desde *Actions*) |
+| `chroot/` | lo que se ejecuta dentro del sistema de la ISO (`personalizar.sh`), el servicio del primer arranque y el menú al iniciar sesión |
+| `tui/` | el menú de la suite (`suite`), el asistente de wifi (`suite-wifi`) y las TUI nuevas (`suite_tui/`) |
+| `hud/` | el panel de la red local: lista de apps (`apps.json`), servidor (`hud.py`), lanzador, servicios y web |
+| `director-tui/` | motor de `director-tui`: la lógica de Rol-master compilada con Dart sin Flutter |
+| `docs/` | documentación que va en la ISO (`WIFI.md`) |
+| `pruebas/` | prueba de la ISO en una máquina virtual |
+| `.github/workflows/iso.yml` | construye y prueba la ISO en cada cambio, y la publica a mano desde *Actions* |
