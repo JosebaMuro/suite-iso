@@ -216,7 +216,9 @@ if [[ -f $IN/proyectos/langgraph.run ]]; then
   ln -sf "$SUITE/langgraph-chat/AppRun" /usr/local/bin/langgraph-chat
   srv="$(find "$SUITE/langgraph-chat" -type f -name lgchat-server -perm -u+x | head -1)"
   [[ -n "$srv" ]] || falla "LangGraph Chat no trae el servidor del agente (lgchat-server)"
-  ln -sf "$srv" /usr/local/bin/lgchat-server
+  # servidor del agente sin la ventana (lo usan langgraph-tui y la app); escucha en 127.0.0.1:2024
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$srv" > /usr/local/bin/lgchat-server
+  chmod 755 /usr/local/bin/lgchat-server
   LD_LIBRARY_PATH="$SUITE/langgraph-chat/usr/lib" ldd "$SUITE/langgraph-chat/usr/bin/langgraph-chat" \
     | grep 'not found' && falla "faltan bibliotecas para LangGraph Chat"
 fi
