@@ -224,6 +224,13 @@ class Sway:
         self._lee(s)
         return s
 
+    def pantalla(self) -> tuple[int, int]:
+        """Tamaño de la pantalla en uso, ya girada y escalada."""
+        self._envia(self.c, 3)
+        s = [o for o in self._lee(self.c) if o.get("active")]
+        r = next((o["rect"] for o in s if o.get("focused")), s[0]["rect"])
+        return r["width"], r["height"]
+
     def ventanas(self) -> dict[str, int]:
         """Ventanas de cada espacio de trabajo."""
         self._envia(self.c, self.ARBOL)
@@ -287,6 +294,11 @@ def ultima_linea(id_: str) -> str:
         return ""
 
 
+def es_flutter(programa: str) -> bool:
+    ruta = shutil.which(programa)
+    return bool(ruta) and (Path(ruta).resolve().parent / "lib/libflutter_linux_gtk.so").exists()
+
+
 def ejecuta(id_: str, orden: list[str]) -> None:
     """Se convierte en la orden de una app (kiosko.py _app ID -- ORDEN...), en su propio grupo."""
     base = id_.removeprefix("srv-")
@@ -303,6 +315,12 @@ def ejecuta(id_: str, orden: list[str]) -> None:
     os.environ.setdefault("NO_AT_BRIDGE", "1")
     if not glob.glob("/dev/dri/renderD*"):
         os.environ["LIBGL_ALWAYS_SOFTWARE"] = "1"
+    tamano = AQUI / "suite-kiosko-tamano.so"
+    if tamano.exists() and es_flutter(orden[0]):
+        try:                                         # ver kiosko/tamano.c
+            orden = ["env", "SUITE_PANTALLA={}x{}".format(*Sway().pantalla()), f"LD_PRELOAD={tamano}", *orden]
+        except (OSError, KeyError, IndexError, ValueError) as e:
+            print(f"kiosko: no se pudo leer el tamaño de la pantalla: {e}", flush=True)
     if con_systemd():
         subprocess.run(["systemctl", "--user", "reset-failed", unidad(id_)], capture_output=True)
         orden = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "TimeoutStopSec=5", f"--unit={unidad(id_)}",
@@ -715,7 +733,7 @@ class Kiosko:
             self.pendiente = (time.monotonic(), app, orden)
             return None
         # La ventana tiene que nacer a la vista y sin nada encima: si no, las apps de Flutter (Efesto, Director
-        # de rol) se quedan a veces congeladas en su primera imagen, a 1280x720. Por eso el HUD no espera
+        # de rol) se quedan a veces congeladas en su primera imagen, a 1280x720 (ver también tamano.c). Por eso el HUD no espera
         # delante: deja su imagen como fondo de pantalla y se cierra ya
         (RUN / f"suite-kiosko-{app.id}.pid").unlink(missing_ok=True)
         app.nacida, app.lanzada = time.monotonic(), True

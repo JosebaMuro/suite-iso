@@ -362,7 +362,7 @@ if [[ $WITH_LANGGRAPH == 1 ]]; then poner "$LANGGRAPH_RUN" "$IN/proyectos/langgr
 if [[ $WITH_PROGRAMADOR == 1 ]]; then mv "$WORK/programador" "$IN/proyectos/programador"; fi
 cp -r "$HERE/chroot" "$IN/chroot"
 cp -r "$HERE/tui" "$HERE/hud" "$HERE/kiosko" "$HERE/docs" "$IN/"
-rm -f "$IN/kiosko/suite-kiosko-hud"   # se compila dentro, con las bibliotecas de la ISO
+rm -f "$IN"/kiosko/suite-kiosko-{hud,tamano.so}   # se compila dentro, con las bibliotecas de la ISO
 cp "$INSTALADOR" "$IN/instalar-ubuntu.sh"
 printf 'WITH_NVIDIA=%s\nWITH_MODELS=%s\n' "$WITH_NVIDIA" "$WITH_MODELS" > "$IN/suite-iso.conf"
 
