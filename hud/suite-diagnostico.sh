@@ -17,9 +17,12 @@ done
 # después, el kiosko: qué hay abierto, cuánto ocupa y sus mensajes
 u="$(getent passwd | awk -F: '$3>=1000 && $3<60000 && $7 !~ /(nologin|false)$/ {print $1; exit}')"
 h="$(getent passwd "$u" | cut -d: -f6)"
-for _ in $(seq 120); do
-  sleep 20
-  pgrep -x sway >/dev/null || continue
+for n in $(seq 900); do
+  sleep 3
+  # la prueba sigue por aquí qué hay en pantalla de verdad
+  v="$(runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$u")" suite-kiosko estado 2>/dev/null | jq -r '.visible' 2>/dev/null)"
+  echo "kiosko-visible: ${v:-cerrado}" >/dev/ttyS0
+  [[ $((n % 5)) == 0 ]] && pgrep -x sway >/dev/null || continue
   {
   echo "===== kiosko $(date -Is)"
   runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$u")" suite-kiosko estado

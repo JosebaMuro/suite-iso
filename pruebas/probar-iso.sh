@@ -135,6 +135,15 @@ z = im.crop((0, 0, w // 5, h // 9)).getdata()
 sys.exit(sum(abs(r - 0xe8) + abs(g - 0xa3) + abs(b - 0x3d) < 60 for r, g, b in z) < 30)
 PY
 }
+visible() { grep -a 'kiosko-visible:' "$OUT/serie.log" | tail -1 | tr -d '\r' | awk '{print $2}'; }
+esperar_visible() {  # esperar_visible ID|hud|cerrado SEGUNDOS: lo que el propio kiosko dice tener en pantalla
+  local i
+  for ((i = 0; i < $2; i += 2)); do sleep 2; [[ "$(visible)" == "$1" ]] && return 0; done
+  return 1
+}
+colores() {  # colores CAPTURA: colores distintos, para distinguir una app pintada de una pantalla vacía
+  python3 -c "from PIL import Image; print(len(Image.open('$OUT/$1.png').convert('RGB').getcolors(1 << 24)))"
+}
 esperar_pantalla() {  # esperar_pantalla hud|app CAPTURA SEGUNDOS
   local i
   for ((i = 0; i < $3; i += 3)); do
@@ -158,16 +167,19 @@ if esperar_pantalla hud kiosko-00-hud 60; then
     n=$((n + 1))
     # la primera captura puede ser del propio HUD con «Abriendo…»: se espera a que deje la pantalla
     tecla ret
-    if esperar_pantalla app "kiosko-$id" 200; then
-      sleep 12; captura "kiosko-$id"
+    if esperar_visible "$id" 200; then
+      sleep 15; captura "kiosko-$id"
+      c="$(colores "kiosko-$id")"
+      [[ ${c:-0} -ge 12 ]] || mal "kiosko: $id se abre pero no pinta nada ($c colores)"
       tecla meta_l-esc
-      if esperar_pantalla hud "kiosko-$id-vuelta" 30; then
-        bien "kiosko: $id se abre a pantalla completa y Super+Escape vuelve al HUD"
+      if esperar_visible hud 30 && esperar_pantalla hud "kiosko-$id-vuelta" 30; then
+        bien "kiosko: $id se abre a pantalla completa ($c colores) y Super+Escape vuelve al HUD"
       else
         mal "kiosko: $id se abre, pero no vuelve al HUD"
       fi
     else
-      mal "kiosko: $id no llega a abrir su ventana"
+      captura "kiosko-$id"
+      mal "kiosko: $id no llega a abrir su ventana (en pantalla: $(visible))"
       tecla meta_l-esc; sleep 5
     fi
     tecla delete; sleep 12        # cerrarlo, para que el siguiente empiece con la memoria libre
@@ -179,7 +191,7 @@ if esperar_pantalla hud kiosko-00-hud 60; then
   tecla ret ret
   sleep 15
   captura kiosko-99-salida
-  if es_hud kiosko-99-salida; then mal "el kiosko no se cierra"; else bien "al salir se vuelve al menú de la consola"; fi
+  if ! esperar_visible cerrado 20; then mal "el kiosko no se cierra"; else bien "al salir se vuelve al menú de la consola"; fi
 else
   mal "el kiosko no llega a mostrar el HUD"
 fi
@@ -196,6 +208,20 @@ for k, v in d.items():
     print(f"- {k}: {v}")
 PY
 
+# una vista general de las capturas del kiosko, también en el registro (en base64) para verla sin bajar los artefactos
+python3 - "$OUT" <<'PY' || true
+import base64, glob, io, sys
+from PIL import Image
+f = [x for x in sorted(glob.glob(sys.argv[1] + "/kiosko-*.png")) if "vuelta" not in x]
+h = Image.new("RGB", (3 * 520, -(-len(f) // 3) * 325))
+for i, x in enumerate(f):
+    h.paste(Image.open(x).convert("RGB").resize((512, 320), Image.LANCZOS), (i % 3 * 520, i // 3 * 325))
+h.save(sys.argv[1] + "/kiosko-general.jpg", quality=72)
+print("@@IMG " + " ".join(x.rsplit("/", 1)[1] for x in f))
+b = base64.b64encode(open(sys.argv[1] + "/kiosko-general.jpg", "rb").read()).decode()
+for i in range(0, len(b), 4000):
+    print("@@B64 " + b[i:i + 4000])
+PY
 nota ""
 if [[ $FALLOS -eq 0 ]]; then nota "**Todo correcto.**"; else nota "**$FALLOS fallos.**"; fi
 if [[ $FALLOS -gt 0 ]]; then

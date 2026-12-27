@@ -6,7 +6,7 @@
 //   cc -O2 hud.c -o suite-kiosko-hud $(pkg-config --cflags --libs sdl2 wayland-client) -lm
 //
 // Entrada, campos separados por tabuladores y «fin» para aplicar:
-//   app  ID NOMBRE DESCRIPCION ESTADO RAM_MB PICO_MB MODOS MODO     ESTADO: parada pausa marcha servidor
+//   app  ID NOMBRE DESCRIPCION ESTADO RAM_MB PICO_MB MODOS MODO     ESTADO: parada pausa marcha cerrando servidor
 //   sis  ID NOMBRE CONFIRMAR(0|1)
 //   sel ID · msg TEXTO · abriendo NOMBRE · tema CLAVE RRGGBB · letra FACTOR · titulo TEXTO
 // Salida: abrir ID MODO · modo ID MODO · cerrar ID · sis ID
@@ -265,7 +265,7 @@ typedef struct { SDL_Rect r; int tipo, i; } Zona;
 static Zona Z[MAX_APPS + MAX_SIS + 4]; static int nz;
 static void zona(int x, int y, int w, int h, int tipo, int i) { if (nz < (int)SDL_arraysize(Z)) Z[nz++] = (Zona){{x, y, w, h}, tipo, i}; }
 
-static int abierta(App *a) { return !strcmp(a->estado, "pausa") || !strcmp(a->estado, "marcha"); }
+static int abierta(App *a) { return !strcmp(a->estado, "pausa") || !strcmp(a->estado, "marcha") || !strcmp(a->estado, "cerrando"); }
 static void abre(void) {
   if (E.abriendo[0]) return;
   if (foco_sis >= 0) {
@@ -326,6 +326,7 @@ static void detalle(int x, int y, int w, int h) {
   t[0] = 0;
   if (!strcmp(a->estado, "pausa")) { mb(b, sizeof b, a->ram); snprintf(t, sizeof t, "En pausa, ocupa %s y nada de CPU", b); }
   else if (!strcmp(a->estado, "marcha")) { mb(b, sizeof b, a->ram); snprintf(t, sizeof t, "Abierta de fondo, ocupa %s", b); }
+  else if (!strcmp(a->estado, "cerrando")) snprintf(t, sizeof t, "Cerrándose…");
   else if (!strcmp(a->estado, "servidor")) snprintf(t, sizeof t, "Su servidor ya está en marcha");
   else if (a->pico) { mb(b, sizeof b, a->pico); snprintf(t, sizeof t, "La última vez usó %s", b); }
   if (t[0]) escribe(0, 21, x, y, E.texto, t, w);
@@ -411,7 +412,7 @@ static int pinta(SDL_Window *v) {
     if (f) { caja(m - px(14), fy, lw, fila, E.panel); caja(m - px(14), fy, px(4), fila, foco_sis < 0 ? E.acento : E.tenue); }
     int mw = 0;
     if (abierta(a)) {
-      const char *e = strcmp(a->estado, "pausa") ? "de fondo" : "en pausa"; mw = ancho(0, 18, e) + px(16);
+      const char *e = !strcmp(a->estado, "pausa") ? "en pausa" : !strcmp(a->estado, "marcha") ? "de fondo" : "cerrando"; mw = ancho(0, 18, e) + px(16);
       escribe(0, 18, m - px(14) + lw - mw, fy + (fila - px(18)) / 2, E.acento, e, 0);
     }
     escribe(f, 29, m + px(8), fy + (fila - px(29)) / 2, f ? E.texto : E.tenue, a->nombre, lw - mw - px(40));

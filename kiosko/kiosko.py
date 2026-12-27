@@ -304,7 +304,7 @@ def ejecuta(id_: str, orden: list[str]) -> None:
         os.environ["LIBGL_ALWAYS_SOFTWARE"] = "1"
     if con_systemd():
         subprocess.run(["systemctl", "--user", "reset-failed", unidad(id_)], capture_output=True)
-        orden = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unidad(id_)}",
+        orden = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "TimeoutStopSec=5", f"--unit={unidad(id_)}",
                  f"--description=Kiosko · {base}", "--", *orden]
     (RUN / f"suite-kiosko-{id_}.pid").write_text(str(os.getpid()))
     try:
@@ -515,7 +515,7 @@ class Kiosko:
             estado = "parada"
             if ab and ab.pid:
                 ab.mide()
-                estado = "pausa" if ab.pausada else "marcha"
+                estado = "cerrando" if ab.cerrando else "pausa" if ab.pausada else "marcha"
             elif en_panel.get(a["id"]) in ("activa", "arrancando"):
                 estado = "servidor"
             modo = ab.modo if ab else self.modo(a)
@@ -612,7 +612,7 @@ class Kiosko:
         if self.abriendo:
             return
         if id_ in self.apps:
-            return self.muestra(id_)
+            return None if self.apps[id_].cerrando else self.muestra(id_)
         if si(self.conf["una_a_la_vez"]):
             for otra in list(self.apps):
                 self.cierra(otra)
@@ -771,7 +771,8 @@ class Kiosko:
             return None
         app.congela(False)
         self.sway.orden(f'[workspace="^{re.escape(app.ws())}$"] kill')   # como pulsar la X: deja guardar
-        app.matar_en = time.monotonic() + 8
+        app.matar_en = app.matar_en or time.monotonic() + 8
+        self.pinta()
         return None
 
     def ha_acabado(self, app: App) -> None:
@@ -799,8 +800,8 @@ class Kiosko:
         self.msg = texto or self.msg
         if self.abriendo == app.id:
             self.abriendo = ""
-        self.ultima = app.id
         if self.visible == app.id:
+            self.ultima = app.id
             self.visible = ""
             self.sway.orden(f"workspace {HUD_WS}")
             self.abre_hud()
