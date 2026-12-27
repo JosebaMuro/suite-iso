@@ -27,7 +27,7 @@ sin teclado ni mando, no hay gesto para volver desde un proyecto: hay que cerrar
 
 Al volver al HUD, el proyecto queda **en pausa**: conserva todo como estaba y no usa CPU, aunque sí su memoria.
 En los proyectos web se pausa la ventana, no su servidor, así que Oficina o Programador siguen con la tarea que
-tengan entre manos. En los demás (Herrero, Director de rol…) un cálculo también se detiene; si no lo
+tengan entre manos. En los demás (Efesto, Director de rol…) un cálculo también se detiene; si no lo
 quieres, pon `al_volver = seguir`.
 
 **Modo texto** abre la TUI del proyecto en una terminal, casi siempre con mucha menos memoria.

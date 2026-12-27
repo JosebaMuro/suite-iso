@@ -20,7 +20,7 @@
      "tipo": "web", "puerto_local": 7860, "puerto_lan": 8105, "ruta": "/",
      "orden": ["/usr/local/bin/programador", "webui"], "requiere": "/usr/local/bin/programador",
      "tui": ["/usr/local/bin/programador-tui"], "icono": "🛠️"},
-    {"id": "herrero", "nombre": "Herrero", "desc": "Oficina técnica de estructuras metálicas",
+    {"id": "herrero", "nombre": "Efesto", "desc": "Oficina técnica de estructuras metálicas",
      "tipo": "x", "pantalla": 11, "puerto_lan": 8111,
      "orden": ["/usr/local/bin/herrero"], "requiere": "/usr/local/bin/herrero",
      "tui": ["/usr/local/bin/herrero-tui"], "icono": "🏗️"},

@@ -92,7 +92,7 @@ jobs:
             -q '.assets[] | select(.name == "juegos-linux.tar.gz") | .updated_at[0:10]' > juegos-fecha.txt
           gh api repos/JosebaMuro/Programador/contents/pyproject.toml -H "Accept: application/vnd.github.raw" \
             | sed -n 's/^version = "\(.*\)"/\1/p' > programador-version.txt
-          echo "Debian live $(cat debian-version.txt) · Herrero $(cat herrero-version.txt) · Director de rol linux-latest del $(cat director-fecha.txt)"
+          echo "Debian live $(cat debian-version.txt) · Efesto $(cat herrero-version.txt) · Director de rol linux-latest del $(cat director-fecha.txt)"
           echo "9000 tokens $(cat infinito-version.txt) · Oficina $(cat oficina-version.txt) · Juegos linux-latest del $(cat juegos-fecha.txt) · LangGraph Chat $(cat langgraph-version.txt) · Programador $(cat programador-version.txt)"
       - name: Construir la ISO
         env:
@@ -157,7 +157,7 @@ jobs:
           La segunda entrada del arranque abre el kiosko gráfico: los proyectos a pantalla completa, sin escritorio.
 
           Incluye:
-          - Herrero $(cat herrero-version.txt)
+          - Efesto (antes Herrero) $(cat herrero-version.txt)
           - Director de rol (compilación linux-latest del $(cat director-fecha.txt)), con su TUI
           - 9000 tokens (Infinito) $(cat infinito-version.txt), con FreeLLMAPI y el editor de avatares
           - Juegos Reunidos (compilación linux-latest del $(cat juegos-fecha.txt))

@@ -8,7 +8,7 @@
 #   · el kiosko (suite-kiosko): los proyectos a pantalla completa en el propio equipo, sin escritorio
 # Lo que se pone aquí está en la sesión live y en el sistema instalado (el instalador copia este sistema).
 #
-#   /tmp/suite-iso/proyectos/herrero.tar.gz   Herrero-linux-x64.tar.gz
+#   /tmp/suite-iso/proyectos/herrero.tar.gz   Efesto-linux-x64.tar.gz
 #   /tmp/suite-iso/proyectos/director.tar.gz  DirectorDeRol-linux-x64.tar.gz (opcional) y director-tui.tar.gz (su motor)
 #   /tmp/suite-iso/proyectos/infinito         infinito-linux-x64, 9000 tokens con FreeLLMAPI (opcional)
 #   /tmp/suite-iso/proyectos/juegos.tar.gz    juegos-linux.tar.gz (opcional)

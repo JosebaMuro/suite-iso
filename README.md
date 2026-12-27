@@ -6,7 +6,7 @@ consola y su **GUI** se publica en la red local bajo **un único panel** (HUD) e
 
 | Proyecto | TUI (consola) | GUI en el panel de la red local |
 | --- | --- | --- |
-| **Herrero** | `herrero-tui` | Herrero (app gráfica por noVNC) |
+| **Efesto** (antes Herrero) | `herrero-tui` | Efesto (app gráfica por noVNC) |
 | **Director de rol** (Rol-master) | `director-tui` (nueva) | Director de rol (app gráfica por noVNC: voz, música, imágenes, PDF) |
 | **9000 tokens** (Infinito) | `infinito tui` (con `/avatar` para los avatares) | 9000 tokens (su GUI web) |
 | **Editor de avatares** de 9000 tokens | `/avatar` dentro de `infinito tui` | Editor de avatares (`infinito avatares`) |

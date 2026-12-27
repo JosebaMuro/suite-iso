@@ -23,7 +23,7 @@
 #   --iso FICHERO       ISO original de Debian live standard (si no, se descarga y se comprueba su SHA256)
 #   --version V         versión de Debian live que descargar (p. ej. 13.8.0; por defecto la actual)
 #   --salida FICHERO    ISO resultante (por defecto debian-live-V-suite-amd64.iso)
-#   --herrero TAR       Herrero-linux-x64.tar.gz ya descargado
+#   --herrero TAR       Efesto-linux-x64.tar.gz ya descargado
 #   --director TAR      DirectorDeRol-linux-x64.tar.gz ya descargado
 #   --director-src CARPETA  código de Rol-master ya descargado (para compilar el motor de director-tui)
 #   --infinito BIN      infinito-linux-x64 (9000 tokens, versión completa) ya descargado
@@ -165,9 +165,9 @@ if [[ -z "$INSTALADOR" ]]; then
     || fallo "no se pudo descargar instalar-ubuntu.sh de Herrero"
 fi
 if [[ -z "$HERRERO_TAR" ]]; then
-  paso "Herrero para Linux (última versión publicada)"
-  HERRERO_TAR="$DL/Herrero-linux-x64.tar.gz"
-  dl "$GH/Herrero/releases/latest/download/Herrero-linux-x64.tar.gz" "$HERRERO_TAR" \
+  paso "Efesto (antes Herrero) para Linux (última versión publicada)"
+  HERRERO_TAR="$DL/Efesto-linux-x64.tar.gz"
+  dl "$GH/Herrero/releases/latest/download/Efesto-linux-x64.tar.gz" "$HERRERO_TAR" \
     || fallo "no se pudo descargar Herrero"
 fi
 if [[ $WITH_DIRECTOR == 1 && -z "$DIRECTOR_TAR" ]]; then

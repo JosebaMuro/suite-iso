@@ -41,7 +41,7 @@ while true; do
   ip="$(ips)"
   opts=()
   hay suite-kiosko && opts+=(kiosko "Kiosko gráfico · los proyectos a pantalla completa")
-  hay herrero-tui && opts+=(herrero "Herrero · oficina técnica de estructuras metálicas")
+  hay herrero-tui && opts+=(herrero "Efesto · oficina técnica de estructuras metálicas")
   hay director-tui && opts+=(director "Director de rol · partidas de rol con IA")
   hay infinito && opts+=(infinito "9000 tokens · chat de IA gratis (Infinito)")
   hay infinito && opts+=(avatares "Editor de avatares de 9000 tokens")
