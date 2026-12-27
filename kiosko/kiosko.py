@@ -713,10 +713,11 @@ class Kiosko:
         app.nacida = time.monotonic()
         # La ventana tiene que nacer en un espacio visible: si no, las apps de Flutter (Efesto, Director de rol)
         # pierden el cambio de tamaño y se quedan en 1280x720. El HUD, con «Abriendo…», va con ella flotando
-        # encima, y deja un píxel libre para que el compositor no la dé por tapada
+        # encima, y deja libre la primera fila de la pantalla: si tapara la ventana entera, que nace pequeña en
+        # la esquina de arriba, para el compositor sería como estar oculta
         w, h = self.sway.pantalla()
         self.sway.orden(f"workspace {app.ws()}; {VENTANA_HUD} move container to workspace {app.ws()}; {VENTANA_HUD} floating enable, "
-                        f"border none, resize set {w} px {h - 1} px, move absolute position 0 0")
+                        f"border none, resize set {w} px {h - 1} px, move absolute position 0 1")
         yo = shlex.join([sys.executable, str(Path(__file__).resolve()), "_app", app.id, "--", *orden])
         self.sway.orden(f"workspace {app.ws()}; exec exec {yo}")
 
