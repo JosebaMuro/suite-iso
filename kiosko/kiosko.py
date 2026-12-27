@@ -325,6 +325,7 @@ class App:
         self.nacida = time.monotonic()
         self.sin_ventanas = 0.0
         self.matar_en = 0.0
+        self.ajustes: list[tuple[float, int]] = []   # cuándo y con qué margen recalcular su tamaño
         self.servidor: str | None = None   # «panel» o «propio» si lo arrancó el kiosko
         self.srv: subprocess.Popen | None = None
         self.ram = 0
@@ -729,6 +730,11 @@ class Kiosko:
         if not app.pid:
             self.busca_pid(app)
         self.sway.orden(f"workspace {app.ws()}")
+        if not app.mostrada and app.modo == "gui" and app.f["tipo"] != "web":
+            # Las apps de Flutter (Efesto, Director de rol) pueden perder el cambio de tamaño si llega antes
+            # de pintar su primera imagen, y dejan una franja sin usar: se les repite ya en pantalla
+            t = time.monotonic()
+            app.ajustes = [(t + s + d, m) for s in (1.5, 5, 12) for d, m in ((0, 2), (.4, 0))]
         self.visible, app.mostrada = id_, True
         self.cierra_hud()
 
@@ -880,6 +886,10 @@ class Kiosko:
         for app in list(self.apps.values()):
             if not app.pid:
                 self.busca_pid(app)
+            if app.ajustes and ahora > app.ajustes[0][0]:
+                _t, margen = app.ajustes.pop(0)
+                if self.visible == app.id:
+                    self.sway.orden(f"gaps inner current set {margen}")
             if app.matar_en and ahora > app.matar_en:
                 app.mata(fuerte=ahora > app.matar_en + 5)
             if app.sin_ventanas and ahora - app.sin_ventanas > 5 and not app.cerrando:
@@ -929,7 +939,7 @@ class Kiosko:
             self.abre(self.conf["app_inicial"])
         while self.sigue:
             # solo hay prisa mientras algo se abre o se cierra; si no, casi no despierta
-            prisa = self.abriendo or any(not a.pid or a.matar_en or a.sin_ventanas for a in self.apps.values())
+            prisa = self.abriendo or any(not a.pid or a.matar_en or a.sin_ventanas or a.ajustes for a in self.apps.values())
             for clave, _ in self.sel.select(.25 if prisa else 15):
                 if clave.fileobj in (k.fileobj for k in self.sel.get_map().values()):
                     clave.data()

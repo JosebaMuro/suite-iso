@@ -168,9 +168,17 @@ if esperar_pantalla hud kiosko-00-hud 60; then
     # la primera captura puede ser del propio HUD con «Abriendo…»: se espera a que deje la pantalla
     tecla ret
     if esperar_visible "$id" 200; then
-      sleep 15; captura "kiosko-$id"
+      sleep 20; captura "kiosko-$id"
       c="$(colores "kiosko-$id")"
       [[ ${c:-0} -ge 12 ]] || mal "kiosko: $id se abre pero no pinta nada ($c colores)"
+      # Director de rol tiene fondo pardo: una franja negra abajo es que no ha cogido el tamaño de la pantalla
+      if [[ $id == director ]] && ! python3 -c "
+import sys
+from PIL import Image
+im = Image.open('$OUT/kiosko-$id.png').convert('RGB')
+sys.exit(all(sum(im.getpixel((x, im.height - 6))) < 6 for x in range(im.width // 4, im.width, 40)))"; then
+        mal "kiosko: $id no ocupa toda la pantalla"
+      fi
       tecla meta_l-esc
       if esperar_visible hud 30 && esperar_pantalla hud "kiosko-$id-vuelta" 30; then
         bien "kiosko: $id se abre a pantalla completa ($c colores) y Super+Escape vuelve al HUD"
