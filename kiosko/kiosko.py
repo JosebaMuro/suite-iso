@@ -45,6 +45,7 @@ ORDENES = RUN / "suite-kiosko.sock"
 PANEL = "http://127.0.0.1:8090"
 PYTHON = os.environ.get("SUITE_PYTHON", "/usr/bin/python3")
 HUD_WS = "hud"
+VENTANA_HUD = '[app_id="^suite-hud$"]'
 
 DEFECTO = {
     "titulo": "Suite", "al_volver": "pausar", "una_a_la_vez": "no", "navegador": "auto", "app_inicial": "",
@@ -223,6 +224,13 @@ class Sway:
         self._lee(s)
         return s
 
+    def pantalla(self) -> tuple[int, int]:
+        """Tamaño de la pantalla en uso, ya girada y escalada."""
+        self._envia(self.c, 3)
+        s = self._lee(self.c)
+        r = next((o["rect"] for o in s if o.get("focused")), s[0]["rect"])
+        return r["width"], r["height"]
+
     def ventanas(self) -> dict[str, int]:
         """Ventanas de cada espacio de trabajo."""
         self._envia(self.c, self.ARBOL)
@@ -231,7 +239,7 @@ class Sway:
         def baja(n: dict, ws: str | None) -> None:
             if n.get("type") == "workspace":
                 ws = n["name"]
-            if n.get("pid") and ws:
+            if n.get("pid") and ws and n.get("app_id") != "suite-hud":
                 cuenta[ws] = cuenta.get(ws, 0) + 1
             for h in n.get("nodes", []) + n.get("floating_nodes", []):
                 baja(h, ws)
@@ -325,7 +333,6 @@ class App:
         self.nacida = time.monotonic()
         self.sin_ventanas = 0.0
         self.matar_en = 0.0
-        self.ajustes: list[tuple[float, int]] = []   # cuándo y con qué margen recalcular su tamaño
         self.servidor: str | None = None   # «panel» o «propio» si lo arrancó el kiosko
         self.srv: subprocess.Popen | None = None
         self.ram = 0
@@ -610,8 +617,10 @@ class Kiosko:
         except KeyError:
             self.msg = f"No hay ningún proyecto «{id_}»."
             return self.pinta()
-        if self.abriendo:
+        if self.abriendo or id_ == self.visible:
             return
+        if self.visible:                             # pedido con otra en pantalla (por SSH): esa queda como al volver
+            self.vuelve()
         if id_ in self.apps:
             return None if self.apps[id_].cerrando else self.muestra(id_)
         if si(self.conf["una_a_la_vez"]):
@@ -621,10 +630,7 @@ class Kiosko:
             modo = self.modo(f)
         app = self.apps[id_] = App(f, modo)
         self.abriendo = id_
-        if self.visible:
-            self.vuelve()
-        else:
-            self.pinta()
+        self.pinta()
         if modo == "gui" and f["tipo"] == "web":
             self.en_hilo(lambda: self.prepara_web(app), lambda r: self.lanza(app, r))
         elif modo == "gui":
@@ -705,9 +711,14 @@ class Kiosko:
         pidfile = RUN / f"suite-kiosko-{app.id}.pid"
         pidfile.unlink(missing_ok=True)
         app.nacida = time.monotonic()
-        # sway recuerda desde qué espacio se lanzó cada proceso y pone ahí su ventana
+        # La ventana tiene que nacer en un espacio visible: si no, las apps de Flutter (Efesto, Director de rol)
+        # pierden el cambio de tamaño y se quedan en 1280x720. El HUD, con «Abriendo…», va con ella flotando
+        # encima, y deja un píxel libre para que el compositor no la dé por tapada
+        w, h = self.sway.pantalla()
+        self.sway.orden(f"workspace {app.ws()}; {VENTANA_HUD} move container to workspace {app.ws()}; {VENTANA_HUD} floating enable, "
+                        f"border none, resize set {w} px {h - 1} px, move absolute position 0 0")
         yo = shlex.join([sys.executable, str(Path(__file__).resolve()), "_app", app.id, "--", *orden])
-        self.sway.orden(f"workspace {app.ws()}; exec exec {yo}; workspace {HUD_WS}")
+        self.sway.orden(f"workspace {app.ws()}; exec exec {yo}")
 
     def busca_pid(self, app: App) -> None:
         try:
@@ -730,11 +741,6 @@ class Kiosko:
         if not app.pid:
             self.busca_pid(app)
         self.sway.orden(f"workspace {app.ws()}")
-        if not app.mostrada and app.modo == "gui" and app.f["tipo"] != "web":
-            # Las apps de Flutter (Efesto, Director de rol) pueden perder el cambio de tamaño si llega antes
-            # de pintar su primera imagen, y dejan una franja sin usar: se les repite ya en pantalla
-            t = time.monotonic()
-            app.ajustes = [(t + s + d, m) for s in (1.5, 5, 12) for d, m in ((0, 2), (.4, 0))]
         self.visible, app.mostrada = id_, True
         self.cierra_hud()
 
@@ -771,9 +777,12 @@ class Kiosko:
                 return self.en_hilo(lambda: (panel(f"/api/apps/{id_}/parar", "POST", 20), time.sleep(.5)), lambda _r: self.pinta())
             return None
         app.cerrando = True
+        if self.abriendo == id_:                    # aún sin ventana: no hay nada que guardar
+            if not app.pid:
+                self.busca_pid(app)
+            self.termina(app, "")
+            return None
         if not app.pid:
-            if self.abriendo == id_:
-                self.termina(app, "")
             return None
         app.congela(False)
         self.sway.orden(f'[workspace="^{re.escape(app.ws())}$"] kill')   # como pulsar la X: deja guardar
@@ -812,6 +821,8 @@ class Kiosko:
             self.sway.orden(f"workspace {HUD_WS}")
             self.abre_hud()
         else:
+            if not self.visible:                     # si acompañaba a la app que se abría, el HUD vuelve a su sitio
+                self.sway.orden(f"{VENTANA_HUD} move container to workspace {HUD_WS}; {VENTANA_HUD} floating disable; workspace {HUD_WS}")
             self.pinta()
 
     def ventanas_cambian(self) -> None:
@@ -886,10 +897,6 @@ class Kiosko:
         for app in list(self.apps.values()):
             if not app.pid:
                 self.busca_pid(app)
-            if app.ajustes and ahora > app.ajustes[0][0]:
-                _t, margen = app.ajustes.pop(0)
-                if self.visible == app.id:
-                    self.sway.orden(f"gaps inner current set {margen}")
             if app.matar_en and ahora > app.matar_en:
                 app.mata(fuerte=ahora > app.matar_en + 5)
             if app.sin_ventanas and ahora - app.sin_ventanas > 5 and not app.cerrando:
@@ -939,7 +946,7 @@ class Kiosko:
             self.abre(self.conf["app_inicial"])
         while self.sigue:
             # solo hay prisa mientras algo se abre o se cierra; si no, casi no despierta
-            prisa = self.abriendo or any(not a.pid or a.matar_en or a.sin_ventanas or a.ajustes for a in self.apps.values())
+            prisa = self.abriendo or any(not a.pid or a.matar_en or a.sin_ventanas for a in self.apps.values())
             for clave, _ in self.sel.select(.25 if prisa else 15):
                 if clave.fileobj in (k.fileobj for k in self.sel.get_map().values()):
                     clave.data()
