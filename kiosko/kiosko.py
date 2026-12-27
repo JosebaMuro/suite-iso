@@ -329,6 +329,7 @@ class App:
         self.f, self.id, self.modo = ficha, ficha["id"], modo
         self.pid = 0
         self.pidfd = -1
+        self.lanzada = False       # antes de lanzarla, el fichero con su pid puede ser de la vez anterior
         self.pausada = self.cerrando = self.mostrada = False
         self.nacida = time.monotonic()
         self.sin_ventanas = 0.0
@@ -710,7 +711,7 @@ class Kiosko:
             return self.termina(app, "" if app.cerrando else f"{app.f['nombre']} no se ha podido abrir: {orden}")
         pidfile = RUN / f"suite-kiosko-{app.id}.pid"
         pidfile.unlink(missing_ok=True)
-        app.nacida = time.monotonic()
+        app.nacida, app.lanzada = time.monotonic(), True
         # La ventana tiene que nacer en un espacio visible: si no, las apps de Flutter (Efesto, Director de rol)
         # pierden el cambio de tamaño y se quedan en 1280x720. El HUD, con «Abriendo…», va con ella flotando
         # encima, y deja libre la primera fila de la pantalla: si tapara la ventana entera, que nace pequeña en
@@ -722,6 +723,8 @@ class Kiosko:
         self.sway.orden(f"workspace {app.ws()}; exec exec {yo}")
 
     def busca_pid(self, app: App) -> None:
+        if not app.lanzada:
+            return
         try:
             app.pid = int((RUN / f"suite-kiosko-{app.id}.pid").read_text())
             app.pidfd = os.pidfd_open(app.pid)
