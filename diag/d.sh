@@ -4,7 +4,7 @@ export XDG_RUNTIME_DIR=/tmp/r HOME=/tmp/h WLR_BACKENDS=headless WLR_LIBINPUT_NO_
 mkdir -p /tmp/r /tmp/h; chmod 700 /tmp/r; K=kiosko/suite-kiosko
 $K & sleep 4; export SWAYSOCK=$(ls /tmp/r/sway-ipc*) W=$(cd /tmp/r; ls -d wayland-? | head -1)
 for t in 1920x1080 1280x800; do swaymsg -- output HEADLESS-1 mode --custom $t >/dev/null; sleep 1
-for n in 1 2 3 4 5 6; do $K abrir herrero; sleep 9; WAYLAND_DISPLAY=$W grim /tmp/$t.png; cp /tmp/$t.png /tmp/f-$t-$n.png; $K estado | jq -c .; tail -2 /tmp/h/.local/state/suite-kiosko/herrero.log; ps ax -o pid,ppid,stat,args | grep [h]errero | cut -c1-90
+for n in 1 2 3 4 5 6 7 8 9 10 11 12; do $K abrir herrero; sleep 9; WAYLAND_DISPLAY=$W grim /tmp/$t.png; cp /tmp/$t.png /tmp/f-$t-$n.png; $K estado | jq -c .; tail -2 /tmp/h/.local/state/suite-kiosko/herrero.log; ps ax -o pid,ppid,stat,args | grep [h]errero | cut -c1-90
 python3 -c "
 from PIL import Image
 im=Image.open('/tmp/$t.png').convert('L'); w,h=im.size
