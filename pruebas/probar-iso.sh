@@ -3,6 +3,7 @@
 #   · la sesión live llega al menú de la suite en la consola (captura de pantalla)
 #   · el panel de la red local (HUD) responde y arranca cada app (web y gráficas por noVNC)
 #   · las TUI se abren desde el menú (capturas)
+#   · el kiosko abre cada proyecto a pantalla completa y vuelve al HUD con Super+Escape
 # Uso: pruebas/probar-iso.sh ISO CARPETA_DE_RESULTADOS
 # Necesita: qemu-system-x86_64, xorriso, socat, curl y python3 con Pillow (para pasar las capturas a PNG).
 set -uo pipefail
@@ -99,7 +100,7 @@ curl -fsS -m 10 http://127.0.0.1:18080/api/apps > "$OUT/apps-arrancadas.json" 2>
 
 nota ""
 nota "## TUI desde el menú de la consola"
-# orden del menú: herrero director infinito avatares freellmapi juegos oficina langgraph programador
+# orden del menú: kiosko herrero director infinito avatares freellmapi juegos oficina langgraph programador
 abrir() {  # abrir POSICION NOMBRE ESPERA SALIDA...
   local pos=$1 nombre=$2 espera=$3; shift 3
   tecla home
@@ -111,20 +112,129 @@ abrir() {  # abrir POSICION NOMBRE ESPERA SALIDA...
   sleep 5
   captura "tui-$nombre-salida"   # de vuelta en el menú
 }
-abrir 0 herrero 25 ctrl-c
-abrir 1 director 25 ctrl-q
-abrir 4 freellmapi 25 ctrl-q
-abrir 6 oficina 60 ctrl-q
-abrir 7 langgraph 30 ctrl-q
-abrir 8 programador 30 ctrl-q
-abrir 2 infinito 20 ctrl-c
+abrir 1 herrero 25 ctrl-c
+abrir 2 director 25 ctrl-q
+abrir 5 freellmapi 25 ctrl-q
+abrir 7 oficina 60 ctrl-q
+abrir 8 langgraph 30 ctrl-q
+abrir 9 programador 30 ctrl-q
+abrir 3 infinito 20 ctrl-c
 captura 02-menu-final
 nota "- capturas de cada TUI en los artefactos (tui-*.png)"
 
 nota ""
+nota "## Kiosko"
+# el HUD se reconoce por su título en color de acento, arriba a la izquierda
+es_hud() {  # es_hud CAPTURA
+  python3 - "$OUT/$1.png" <<'PY'
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+z = im.crop((0, 0, w // 5, h // 9)).getdata()
+sys.exit(sum(abs(r - 0xe8) + abs(g - 0xa3) + abs(b - 0x3d) < 60 for r, g, b in z) < 30)
+PY
+}
+visible() { grep -a 'kiosko-visible:' "$OUT/serie.log" | tail -1 | tr -d '\r' | awk '{print $2}'; }
+esperar_visible() {  # esperar_visible ID|hud|cerrado SEGUNDOS: lo que el propio kiosko dice tener en pantalla
+  local i
+  for ((i = 0; i < $2; i += 2)); do sleep 2; [[ "$(visible)" == "$1" ]] && return 0; done
+  return 1
+}
+colores() {  # colores CAPTURA: colores distintos, para distinguir una app pintada de una pantalla vacía
+  python3 -c "from PIL import Image; print(len(Image.open('$OUT/$1.png').convert('RGB').getcolors(1 << 24)))"
+}
+esperar_pantalla() {  # esperar_pantalla hud|app CAPTURA SEGUNDOS
+  local i
+  for ((i = 0; i < $3; i += 3)); do
+    sleep 3
+    captura "$2" >/dev/null
+    if es_hud "$2"; then [[ $1 == hud ]] && return 0; else [[ $1 == app ]] && return 0; fi
+  done
+  return 1
+}
+# se empieza con todo parado, como quien enciende el equipo para usar el kiosko
+ids="$(python3 -c "import json;print(' '.join(a['id'] for a in json.load(open('$OUT/apps.json'))))" 2>/dev/null)"
+for id in $ids; do curl -fsS -m 60 -o /dev/null -X POST "http://127.0.0.1:18080/api/apps/$id/parar"; done
+sleep 15
+tecla home ret
+if esperar_pantalla hud kiosko-00-hud 60; then
+  bien "el kiosko se abre desde el menú"
+  n=0
+  for id in $ids; do
+    tecla home
+    for ((i = 0; i < n; i++)); do tecla down; done
+    n=$((n + 1))
+    # la primera captura puede ser del propio HUD con «Abriendo…»: se espera a que deje la pantalla
+    tecla ret
+    if esperar_visible "$id" 200; then
+      sleep 20; captura "kiosko-$id"
+      c="$(colores "kiosko-$id")"
+      [[ ${c:-0} -ge 12 ]] || mal "kiosko: $id se abre pero no pinta nada ($c colores)"
+      # Director de rol tiene fondo pardo: una franja negra abajo es que no ha cogido el tamaño de la pantalla
+      if [[ $id == director ]] && ! python3 -c "
+import sys
+from PIL import Image
+im = Image.open('$OUT/kiosko-$id.png').convert('RGB')
+sys.exit(all(sum(im.getpixel((x, im.height - 6))) < 6 for x in range(im.width // 4, im.width, 40)))"; then
+        mal "kiosko: $id no ocupa toda la pantalla"
+      fi
+      tecla meta_l-esc
+      if esperar_visible hud 30 && esperar_pantalla hud "kiosko-$id-vuelta" 30; then
+        bien "kiosko: $id se abre a pantalla completa ($c colores) y Super+Escape vuelve al HUD"
+      else
+        mal "kiosko: $id se abre, pero no vuelve al HUD"
+      fi
+    else
+      captura "kiosko-$id"
+      mal "kiosko: $id no llega a abrir su ventana (en pantalla: $(visible))"
+      tecla meta_l-esc; sleep 5
+    fi
+    tecla delete; sleep 12        # cerrarlo, para que el siguiente empiece con la memoria libre
+  done
+  captura kiosko-98-final
+  # Salir: del último proyecto se baja a las acciones del sistema y se confirma con una segunda pulsación
+  tecla end down
+  for _ in 1 2 3; do tecla right; done
+  tecla ret ret
+  sleep 15
+  captura kiosko-99-salida
+  if ! esperar_visible cerrado 20; then mal "el kiosko no se cierra"; else bien "al salir se vuelve al menú de la consola"; fi
+else
+  mal "el kiosko no llega a mostrar el HUD"
+fi
+nota ""
+nota "Memoria en el kiosko (MB: proyecto y su servidor):"
+nota ""
+python3 - "$OUT/serie.log" <<'PY' | tee -a "$INFORME"
+import re, sys
+t = open(sys.argv[1], errors="replace").read()
+d = {}
+for m in re.finditer(r'"([\w-]+)": \{\s*"modo": "(\w+)",\s*"pausada": \w+,\s*"ram_mb": (\d+)', t):
+    d[m[1]] = max(d.get(m[1], 0), int(m[3]))
+for k, v in d.items():
+    print(f"- {k}: {v}")
+PY
+
+# una vista general de las capturas del kiosko, también en el registro (en base64) para verla sin bajar los artefactos
+python3 - "$OUT" <<'PY' || true
+import base64, glob, io, sys
+from PIL import Image
+f = [x for x in sorted(glob.glob(sys.argv[1] + "/kiosko-*.png")) if "vuelta" not in x]
+h = Image.new("RGB", (3 * 520, -(-len(f) // 3) * 325))
+for i, x in enumerate(f):
+    h.paste(Image.open(x).convert("RGB").resize((512, 320), Image.LANCZOS), (i % 3 * 520, i // 3 * 325))
+h.save(sys.argv[1] + "/kiosko-general.jpg", quality=72)
+print("@@IMG " + " ".join(x.rsplit("/", 1)[1] for x in f))
+b = base64.b64encode(open(sys.argv[1] + "/kiosko-general.jpg", "rb").read()).decode()
+for i in range(0, len(b), 4000):
+    print("@@B64 " + b[i:i + 4000])
+PY
+nota ""
 if [[ $FALLOS -eq 0 ]]; then nota "**Todo correcto.**"; else nota "**$FALLOS fallos.**"; fi
 if [[ $FALLOS -gt 0 ]]; then
   echo "----- diagnóstico del sistema (puerto serie) -----"
+  grep -a -A60 "===== kiosko" "$OUT/serie.log" | tail -150
   grep -a -A400 "diagnóstico de la suite" "$OUT/serie.log" | tail -250 || tail -100 "$OUT/serie.log"
 fi
 monitor "system_powerdown"

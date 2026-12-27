@@ -9,6 +9,8 @@
 # el servidor gráfico virtual del panel…) y los proyectos en /opt/suite, y vuelve a generar la ISO con
 # el mismo arranque (BIOS y UEFI). Así:
 #   · en la sesión live la consola abre el menú de la suite con las TUI de todos los proyectos
+#   · el kiosko (segunda entrada del arranque, o suite-kiosko) abre los proyectos a pantalla completa en el
+#     propio equipo, sin escritorio
 #   · las GUI se publican en la red local bajo un único panel (HUD) en http://IP-del-equipo/
 #   · el instalador de Debian (menú de arranque «Install») copia al disco el sistema live tal cual, y
 #     en el primer arranque del sistema instalado un servicio pone lo que depende del equipo y del
@@ -21,7 +23,7 @@
 #   --iso FICHERO       ISO original de Debian live standard (si no, se descarga y se comprueba su SHA256)
 #   --version V         versión de Debian live que descargar (p. ej. 13.8.0; por defecto la actual)
 #   --salida FICHERO    ISO resultante (por defecto debian-live-V-suite-amd64.iso)
-#   --herrero TAR       Herrero-linux-x64.tar.gz ya descargado
+#   --herrero TAR       Efesto-linux-x64.tar.gz ya descargado
 #   --director TAR      DirectorDeRol-linux-x64.tar.gz ya descargado
 #   --director-src CARPETA  código de Rol-master ya descargado (para compilar el motor de director-tui)
 #   --infinito BIN      infinito-linux-x64 (9000 tokens, versión completa) ya descargado
@@ -163,9 +165,9 @@ if [[ -z "$INSTALADOR" ]]; then
     || fallo "no se pudo descargar instalar-ubuntu.sh de Herrero"
 fi
 if [[ -z "$HERRERO_TAR" ]]; then
-  paso "Herrero para Linux (última versión publicada)"
-  HERRERO_TAR="$DL/Herrero-linux-x64.tar.gz"
-  dl "$GH/Herrero/releases/latest/download/Herrero-linux-x64.tar.gz" "$HERRERO_TAR" \
+  paso "Efesto (antes Herrero) para Linux (última versión publicada)"
+  HERRERO_TAR="$DL/Efesto-linux-x64.tar.gz"
+  dl "$GH/Herrero/releases/latest/download/Efesto-linux-x64.tar.gz" "$HERRERO_TAR" \
     || fallo "no se pudo descargar Herrero"
 fi
 if [[ $WITH_DIRECTOR == 1 && -z "$DIRECTOR_TAR" ]]; then
@@ -359,7 +361,8 @@ if [[ $WITH_OFICINA == 1 ]]; then poner "$OFICINA_RUN" "$IN/proyectos/oficina.ru
 if [[ $WITH_LANGGRAPH == 1 ]]; then poner "$LANGGRAPH_RUN" "$IN/proyectos/langgraph.run"; fi
 if [[ $WITH_PROGRAMADOR == 1 ]]; then mv "$WORK/programador" "$IN/proyectos/programador"; fi
 cp -r "$HERE/chroot" "$IN/chroot"
-cp -r "$HERE/tui" "$HERE/hud" "$HERE/docs" "$IN/"
+cp -r "$HERE/tui" "$HERE/hud" "$HERE/kiosko" "$HERE/docs" "$IN/"
+rm -f "$IN"/kiosko/suite-kiosko-{hud,tamano.so}   # se compila dentro, con las bibliotecas de la ISO
 cp "$INSTALADOR" "$IN/instalar-ubuntu.sh"
 printf 'WITH_NVIDIA=%s\nWITH_MODELS=%s\n' "$WITH_NVIDIA" "$WITH_MODELS" > "$IN/suite-iso.conf"
 
@@ -388,6 +391,31 @@ for f in "$WORK/iso/boot/grub/grub.cfg" "$WORK/iso/isolinux/live.cfg"; do
   sed -i -E '/boot=live/ { /locales=/! s/boot=live components/boot=live components locales=es_ES.UTF-8 keyboard-layouts=es timezone=Europe\/Madrid/ }' "$f"
   sed -i 's/Live system (amd64)/Suite · Debian live (modo texto)/; s/\^Live system (amd64)/^Suite · Debian live (modo texto)/' "$f"
 done
+
+# segunda entrada del arranque: la misma sesión live, que abre directamente el kiosko gráfico
+python3 - "$WORK/iso/boot/grub/grub.cfg" "$WORK/iso/isolinux/live.cfg" <<'PY' || fallo "no se pudo añadir la entrada del kiosko al arranque"
+import re, sys
+from pathlib import Path
+grub, isolinux = map(Path, sys.argv[1:])
+def duplica(f, patron):
+    s = f.read_text(encoding="utf-8")
+    m = re.search(patron, s, re.S | re.M)
+    if not m:
+        return False
+    b = m[0]
+    n = b.replace("(modo texto)", "(kiosko gráfico)").replace("boot=live components", "boot=live components suite.kiosko")
+    n = re.sub(r"--hotkey=\w", "--hotkey=k", n)
+    n = re.sub(r"(?m)^label (\S+)", r"label \1-kiosko", n)
+    n = re.sub(r"(?m)^\s*menu default\n", "", n).replace("^Suite", "Suite").replace("kiosko gráfico", "^kiosko gráfico" if "menu label" in n else "kiosko gráfico")
+    if "suite.kiosko" not in n:
+        return False
+    f.write_text(s[:m.end()] + n + s[m.end():], encoding="utf-8")
+    return True
+ok = grub.exists() and duplica(grub, r'^menuentry "Suite · Debian live \(modo texto\)".*?^\}\n')
+if isolinux.exists() and not duplica(isolinux, r"^label \S+\n(?:(?!^label ).)*?menu label \^?Suite · Debian live \(modo texto\)(?:(?!^label ).)*"):
+    print("  aviso: isolinux no tiene la entrada del kiosko (arranque BIOS): está en el menú de la suite", file=sys.stderr)
+sys.exit(not ok)
+PY
 
 # ------------------------------------------------------------------ squashfs e ISO
 paso "Comprimir el sistema live (${COMP[1]}; tarda un rato)"

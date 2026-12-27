@@ -5,16 +5,17 @@
 #   · los proyectos de la suite en /opt/suite, con sus órdenes en /usr/local/bin
 #   · las TUI de todos los proyectos y el menú «suite», que se abre al entrar en la consola
 #   · el panel único (HUD) que publica las GUI en la red local: http://IP-del-equipo/
+#   · el kiosko (suite-kiosko): los proyectos a pantalla completa en el propio equipo, sin escritorio
 # Lo que se pone aquí está en la sesión live y en el sistema instalado (el instalador copia este sistema).
 #
-#   /tmp/suite-iso/proyectos/herrero.tar.gz   Herrero-linux-x64.tar.gz
+#   /tmp/suite-iso/proyectos/herrero.tar.gz   Efesto-linux-x64.tar.gz
 #   /tmp/suite-iso/proyectos/director.tar.gz  DirectorDeRol-linux-x64.tar.gz (opcional) y director-tui.tar.gz (su motor)
 #   /tmp/suite-iso/proyectos/infinito         infinito-linux-x64, 9000 tokens con FreeLLMAPI (opcional)
 #   /tmp/suite-iso/proyectos/juegos.tar.gz    juegos-linux.tar.gz (opcional)
 #   /tmp/suite-iso/proyectos/oficina.run      Nexus-Office-V-linux-x86_64.run (opcional)
 #   /tmp/suite-iso/proyectos/langgraph.run    LangGraph-Chat_V_amd64.run (opcional)
 #   /tmp/suite-iso/proyectos/programador/     CodeForge ya preparado por construir-iso.sh (opcional)
-#   /tmp/suite-iso/tui/ hud/ docs/ chroot/    lo de este repositorio
+#   /tmp/suite-iso/tui/ hud/ kiosko/ docs/ chroot/    lo de este repositorio
 #   /tmp/suite-iso/instalar-ubuntu.sh, suite-iso.conf
 set -euo pipefail
 export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
@@ -64,6 +65,8 @@ paquetes=(
   fonts-dejavu fonts-noto-core fonts-noto-color-emoji dbus-x11 at-spi2-core xdg-utils zenity dosbox
   # panel de la LAN: servidor gráfico virtual por app, VNC en el navegador (noVNC) y nginx
   xvfb xauth x11vnc novnc websockify openbox x11-xserver-utils xdotool nginx-light
+  # kiosko: compositor mínimo, terminal para el modo texto, teclado en pantalla, brillo y ventana web (WebKitGTK)
+  sway swaybg xwayland foot wvkbd brightnessctl python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
 )
 apt-get install -y -qq --no-install-recommends "${paquetes[@]}" >/dev/null
 # Broadcom BCM43xx (controlador wl): se compila para el núcleo de la ISO; si falla, se sigue sin él
@@ -344,6 +347,25 @@ done
 mkdir -p /etc/systemd/system/nginx.service.d
 printf '[Service]\nRestart=on-failure\nRestartSec=3\n' > /etc/systemd/system/nginx.service.d/suite.conf
 
+paso "Kiosko en $SUITE/kiosko"
+rm -rf "${SUITE:?}/kiosko"
+cp -r "$IN/kiosko" "$SUITE/kiosko"
+# el HUD se compila aquí, con las bibliotecas de este Debian; después se quita lo que solo hacía falta para eso
+antes="$(dpkg-query -W -f '${db:Status-Abbrev}${Package}\n' | sed -n 's/^ii //p' | sort)"
+apt-get install -y -qq --no-install-recommends gcc libc6-dev pkgconf libsdl2-dev libwayland-dev >/dev/null
+bash "$SUITE/kiosko/instalar.sh" --solo-compilar || falla "no se pudo compilar el HUD del kiosko"
+mapfile -t nuevos < <(comm -13 <(echo "$antes") <(dpkg-query -W -f '${db:Status-Abbrev}${Package}\n' | sed -n 's/^ii //p' | sort))
+if [[ ${#nuevos[@]} -gt 0 ]]; then
+  apt-mark auto "${nuevos[@]}" >/dev/null
+  apt-get autoremove -y -qq --purge >/dev/null
+fi
+bash "$SUITE/kiosko/instalar.sh" --sin-paquetes --sin-compilar || falla "el kiosko no se instaló"
+ldd "$SUITE/kiosko/suite-kiosko-hud" | grep 'not found' && falla "faltan bibliotecas para el HUD del kiosko"
+for t in sway foot Xwayland; do command -v "$t" >/dev/null || falla "falta $t para el kiosko"; done
+/usr/bin/python3 -c 'import gi; gi.require_version("WebKit2", "4.1"); from gi.repository import WebKit2' \
+  || falla "la ventana web del kiosko no carga"
+/usr/local/bin/suite-kiosko lista
+
 paso "Documentación en $SUITE/docs"
 rm -rf "${SUITE:?}/docs"
 cp -r "$IN/docs" "$SUITE/docs"
@@ -356,6 +378,7 @@ cat > /etc/motd <<'MOTD'
   ─────────────────────────────
   suite            menú con las TUI de todos los proyectos, la red y el panel
   suite-wifi       conectarse a una wifi (o nmtui)
+  suite-kiosko     los proyectos a pantalla completa en este equipo (kiosko gráfico)
   suite-hud        estado del panel de la red local (las GUI en http://IP-de-este-equipo/)
   Documentación:   /opt/suite/docs   (wifi: /opt/suite/docs/WIFI.md)
 

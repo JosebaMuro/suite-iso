@@ -6,7 +6,7 @@ consola y su **GUI** se publica en la red local bajo **un único panel** (HUD) e
 
 | Proyecto | TUI (consola) | GUI en el panel de la red local |
 | --- | --- | --- |
-| **Herrero** | `herrero-tui` | Herrero (app gráfica por noVNC) |
+| **Efesto** (antes Herrero) | `herrero-tui` | Efesto (app gráfica por noVNC) |
 | **Director de rol** (Rol-master) | `director-tui` (nueva) | Director de rol (app gráfica por noVNC: voz, música, imágenes, PDF) |
 | **9000 tokens** (Infinito) | `infinito tui` (con `/avatar` para los avatares) | 9000 tokens (su GUI web) |
 | **Editor de avatares** de 9000 tokens | `/avatar` dentro de `infinito tui` | Editor de avatares (`infinito avatares`) |
@@ -20,6 +20,10 @@ consola y su **GUI** se publica en la red local bajo **un único panel** (HUD) e
 
 - **Al arrancar** (live o instalada) la consola abre el **menú de la suite** (`suite`): cada proyecto con su TUI,
   el panel de la red local, la wifi, la documentación, salir a la consola y apagar. Con `SUITE_SIN_MENU=1` no se abre solo.
+- **Kiosko gráfico**: los mismos proyectos a pantalla completa en la pantalla del equipo, sin escritorio y con lo
+  mínimo en marcha. Es la segunda entrada del arranque y el primer punto del menú (`suite-kiosko`). Se maneja con
+  teclado, ratón, pantalla táctil o mando, y cada proyecto se abre en modo gráfico o de texto. Super+Escape vuelve
+  al HUD. Guía: [docs/KIOSKO.md](docs/KIOSKO.md).
 - **Panel de la red local (HUD)**: desde cualquier equipo de la misma red, `http://IP-del-equipo/` (la IP sale en
   el menú). Cada app se arranca, se para y se abre desde allí, en una pestaña del propio panel o aparte. Las apps
   web se publican tal cual (puertos 8101–8105) y las gráficas se ven en el navegador con noVNC (8111–8114), cada
@@ -115,7 +119,7 @@ comprimir, actualiza `filesystem.packages` y las sumas (`md5sum.txt`, `sha256sum
 instalador de Debian copia ese mismo sistema al disco.
 
 `pruebas/probar-iso.sh ISO CARPETA` arranca la ISO en QEMU, espera al panel, arranca cada app desde él, comprueba
-que se ve por su puerto, abre las TUI desde el menú y deja capturas e informe (lo hace el workflow en cada cambio).
+que se ve por su puerto, abre las TUI y el kiosko desde el menú y deja capturas e informe (lo hace el workflow en cada cambio).
 
 ## Contenido del repositorio
 
@@ -125,7 +129,8 @@ que se ve por su puerto, abre las TUI desde el menú y deja capturas e informe (
 | `chroot/` | lo que se ejecuta dentro del sistema de la ISO (`personalizar.sh`), el servicio del primer arranque y el menú al iniciar sesión |
 | `tui/` | el menú de la suite (`suite`), el asistente de wifi (`suite-wifi`) y las TUI nuevas (`suite_tui/`) |
 | `hud/` | el panel de la red local: lista de apps (`apps.json`), servidor (`hud.py`), lanzador, servicios y web |
+| `kiosko/` | el kiosko: HUD (`hud.c`), gestor (`kiosko.py`), ventana web, ajustes, fichas e instalador para otros Linux |
 | `director-tui/` | motor de `director-tui`: la lógica de Rol-master compilada con Dart sin Flutter |
-| `docs/` | documentación que va en la ISO (`WIFI.md`) |
+| `docs/` | documentación que va en la ISO (`WIFI.md`, `KIOSKO.md`) |
 | `pruebas/` | prueba de la ISO en una máquina virtual |
 | `.github/workflows/iso.yml` | construye y prueba la ISO en cada cambio, y la publica a mano desde *Actions* |

@@ -7,7 +7,8 @@ name: ISO de Debian live con la suite
 #
 # · En cada push a una rama claude/** que toque la ISO: construye y prueba (no publica).
 # · A mano (pestaña Actions, desde main): construye, prueba y publica, troceada en partes de 1,9 GB
-#   (limite de GitHub: 2 GB por fichero), en la release «iso-debian».
+#   (limite de GitHub: 2 GB por fichero), en la release «iso-debian». Desde otra rama publica en
+#   «iso-prueba», para probarla en un equipo sin tocar la ISO buena.
 on:
   push:
     branches: ["claude/**"]
@@ -16,6 +17,7 @@ on:
       - chroot/**
       - tui/**
       - hud/**
+      - kiosko/**
       - director-tui/**
       - docs/**
       - pruebas/**
@@ -31,7 +33,7 @@ on:
         type: boolean
         default: true
       publicar:
-        description: "Publicar en la release iso-debian (solo desde main; si no, solo se construye y se prueba)"
+        description: "Publicar en la release iso-debian (desde otra rama: iso-prueba); si no, solo se construye y se prueba"
         type: boolean
         default: true
       nota:
@@ -90,7 +92,7 @@ jobs:
             -q '.assets[] | select(.name == "juegos-linux.tar.gz") | .updated_at[0:10]' > juegos-fecha.txt
           gh api repos/JosebaMuro/Programador/contents/pyproject.toml -H "Accept: application/vnd.github.raw" \
             | sed -n 's/^version = "\(.*\)"/\1/p' > programador-version.txt
-          echo "Debian live $(cat debian-version.txt) · Herrero $(cat herrero-version.txt) · Director de rol linux-latest del $(cat director-fecha.txt)"
+          echo "Debian live $(cat debian-version.txt) · Efesto $(cat herrero-version.txt) · Director de rol linux-latest del $(cat director-fecha.txt)"
           echo "9000 tokens $(cat infinito-version.txt) · Oficina $(cat oficina-version.txt) · Juegos linux-latest del $(cat juegos-fecha.txt) · LangGraph Chat $(cat langgraph-version.txt) · Programador $(cat programador-version.txt)"
       - name: Construir la ISO
         env:
@@ -118,7 +120,7 @@ jobs:
           path: prueba/
           if-no-files-found: ignore
       - name: Trocear
-        if: github.event_name == 'workflow_dispatch' && inputs.publicar && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && inputs.publicar
         run: |
           iso=$(ls debian-live-*-suite-amd64.iso)
           mkdir dist
@@ -127,27 +129,35 @@ jobs:
           mv "$iso.sha256" dist/
           ( cd dist && sha256sum "$iso".parte* > partes.sha256 )
           ls -l dist
-      - name: Publicar en la release iso-debian
-        if: github.event_name == 'workflow_dispatch' && inputs.publicar && github.ref == 'refs/heads/main'
+      - name: Publicar en la release iso-debian (o iso-prueba si no es main)
+        if: github.event_name == 'workflow_dispatch' && inputs.publicar
         env:
           GH_TOKEN: ${{ github.token }}
           NOTA: ${{ inputs.nota }}
+          RELEASE: ${{ github.ref == 'refs/heads/main' && 'iso-debian' || 'iso-prueba' }}
         run: |
           iso=$(ls dist/*.sha256 | grep -v partes | xargs basename | sed 's/\.sha256$//')
           partes=$(ls dist/"$iso".parte* | xargs -n1 basename | paste -sd+)
           tam=$(du -ch dist/"$iso".parte* | tail -1 | cut -f1)
-          notes=""
+          notes="" titulo="ISO de Debian live con la suite"
+          if [[ $RELEASE == iso-prueba ]]; then
+            titulo="ISO de prueba (rama $GITHUB_REF_NAME)"
+            notes="**ISO de prueba** de la rama \`$GITHUB_REF_NAME\`. La buena está en la release iso-debian.
+
+          "
+          fi
           if [[ -n "$NOTA" ]]; then
-            notes="**Corrección del $(date -u +%Y-%m-%d):** $NOTA
+            notes+="**Corrección del $(date -u +%Y-%m-%d):** $NOTA
 
           "
           fi
           notes+="Debian $(cat debian-version.txt) live en modo texto (sin escritorio) con la suite ya instalada,
           también en la sesión live. Al arrancar se abre el menú de la suite con la TUI de cada proyecto, y las
           GUI se ven desde cualquier equipo de la red en un único panel: http://IP-del-equipo/
+          La segunda entrada del arranque abre el kiosko gráfico: los proyectos a pantalla completa, sin escritorio.
 
           Incluye:
-          - Herrero $(cat herrero-version.txt)
+          - Efesto (antes Herrero) $(cat herrero-version.txt)
           - Director de rol (compilación linux-latest del $(cat director-fecha.txt)), con su TUI
           - 9000 tokens (Infinito) $(cat infinito-version.txt), con FreeLLMAPI y el editor de avatares
           - Juegos Reunidos (compilación linux-latest del $(cat juegos-fecha.txt))
@@ -165,12 +175,12 @@ jobs:
           Comprueba la ISO con \`sha256sum -c $iso.sha256\` y grábala en un USB (balenaEtcher, Ventoy o dd).
           Cómo conectarse a la wifi: docs/WIFI.md (también en el menú, «Documentación»).
           Más detalles en el README del repositorio."
-          if gh release view iso-debian >/dev/null 2>&1; then
-            for a in $(gh release view iso-debian --json assets -q '.assets[].name'); do
-              gh release delete-asset iso-debian "$a" -y
+          if gh release view "$RELEASE" >/dev/null 2>&1; then
+            for a in $(gh release view "$RELEASE" --json assets -q '.assets[].name'); do
+              gh release delete-asset "$RELEASE" "$a" -y
             done
-            gh release edit iso-debian --notes "$notes"
+            gh release edit "$RELEASE" --notes "$notes"
           else
-            gh release create iso-debian --prerelease --title "ISO de Debian live con la suite" --notes "$notes"
+            gh release create "$RELEASE" --prerelease --target "$GITHUB_SHA" --title "$titulo" --notes "$notes"
           fi
-          gh release upload iso-debian dist/* --clobber
+          gh release upload "$RELEASE" dist/* --clobber

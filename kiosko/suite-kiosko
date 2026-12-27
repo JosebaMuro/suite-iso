@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# suite-kiosko: los proyectos de la suite a pantalla completa, sin escritorio, desde un HUD.
+#   suite-kiosko                      abre el kiosko (desde la consola, o en una ventana si ya hay escritorio)
+#   suite-kiosko inicio               vuelve al HUD (lo mismo que Super+Escape)
+#   suite-kiosko abrir ID [gui|tui]   abre un proyecto; cerrar [ID] lo cierra
+#   suite-kiosko lista                proyectos disponibles
+#   suite-kiosko estado               qué hay abierto y cuánta memoria ocupa
+#   suite-kiosko recargar             vuelve a leer los ajustes y las fichas
+#   suite-kiosko salir                cierra el kiosko
+#   suite-kiosko registro [ID]        mensajes del kiosko o de un proyecto
+#   sudo suite-kiosko arranque si|no  que la consola entre directamente en el kiosko
+# Ajustes: /etc/suite/kiosko.conf · Guía: docs/KIOSKO.md
+AQUI="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+PY="${SUITE_PYTHON:-/usr/bin/python3}"
+REG="${XDG_STATE_HOME:-$HOME/.local/state}/suite-kiosko"
+
+ayuda() { sed -n '2,12p' "$(readlink -f "$0")" | sed 's/^# \{0,1\}//'; }
+
+abrir_kiosko() {
+  [[ $EUID -ne 0 || -n "${SUITE_KIOSKO_ROOT:-}" ]] || { echo "Ábrelo con tu usuario, no como root." >&2; exit 1; }
+  command -v sway >/dev/null || { echo "Falta sway (en Debian y Ubuntu: sudo apt install sway)." >&2; exit 1; }
+  [[ -x "${SUITE_HUD:-$AQUI/suite-kiosko-hud}" ]] || { echo "Falta $AQUI/suite-kiosko-hud: usa kiosko/instalar.sh." >&2; exit 1; }
+  if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
+    export XDG_RUNTIME_DIR="/run/user/$EUID"
+    [[ -d $XDG_RUNTIME_DIR ]] || { echo "No hay sesión de usuario en $XDG_RUNTIME_DIR: entra por la consola, no con su." >&2; exit 1; }
+  fi
+  if [[ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}${WLR_BACKENDS:-}" ]]; then
+    # el controlador de la gráfica puede tardar unos segundos en aparecer tras arrancar
+    for _ in $(seq 20); do compgen -G '/dev/dri/card*' >/dev/null && break; sleep 0.5; done
+    compgen -G '/dev/dri/card*' >/dev/null \
+      || { echo "No hay ninguna gráfica disponible para el kiosko (/dev/dri/card*)." >&2; exit 1; }
+    # sin aceleración (máquina virtual, controlador básico) el compositor dibuja por software
+    compgen -G '/dev/dri/renderD*' >/dev/null || export WLR_RENDERER="${WLR_RENDERER:-pixman}"
+  fi
+  unset SWAYSOCK I3SOCK
+  mkdir -p "$REG" && chmod 700 "$REG"
+  export XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland WLR_RENDERER_ALLOW_SOFTWARE=1 _JAVA_AWT_WM_NONREPARENTING=1
+  [[ -S $XDG_RUNTIME_DIR/bus ]] && export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+  conf="$XDG_RUNTIME_DIR/suite-kiosko.sway"
+  "$PY" "$AQUI/kiosko.py" _conf > "$conf" || exit 1
+  sway --unsupported-gpu -c "$conf" > "$REG/kiosko.log" 2>&1
+  r=$?
+  if [[ $r -ne 0 ]]; then
+    echo "El kiosko se ha cerrado con un error ($r). Últimos mensajes:" >&2
+    tail -n 8 "$REG/kiosko.log" >&2
+  fi
+  return $r
+}
+
+arranque() {
+  [[ $EUID -eq 0 ]] || exec sudo -- "$0" arranque "$@"
+  mkdir -p /etc/suite
+  case "${1:-}" in
+    si|sí) touch /etc/suite/kiosko-al-arrancar; echo "Al entrar en la consola se abrirá el kiosko." ;;
+    no) rm -f /etc/suite/kiosko-al-arrancar; echo "Al entrar en la consola se abrirá el menú de la suite." ;;
+    *) echo "uso: suite-kiosko arranque si|no" >&2; exit 2 ;;
+  esac
+}
+
+case "${1:-abrir-kiosko}" in
+  abrir-kiosko) abrir_kiosko ;;
+  arranque) shift; arranque "$@" ;;
+  registro) tail -n 60 "$REG/${2:-kiosko}.log" ;;
+  inicio|abrir|cerrar|lista|estado|recargar|salir) exec "$PY" "$AQUI/kiosko.py" "$@" ;;
+  -h|--help|ayuda) ayuda ;;
+  *) ayuda >&2; exit 2 ;;
+esac
