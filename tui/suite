@@ -40,6 +40,7 @@ $estado" 26 78 6 \
 while true; do
   ip="$(ips)"
   opts=()
+  hay suite-kiosko && opts+=(kiosko "Kiosko gráfico · los proyectos a pantalla completa")
   hay herrero-tui && opts+=(herrero "Herrero · oficina técnica de estructuras metálicas")
   hay director-tui && opts+=(director "Director de rol · partidas de rol con IA")
   hay infinito && opts+=(infinito "9000 tokens · chat de IA gratis (Infinito)")
@@ -54,9 +55,10 @@ while true; do
   opts+=(ayuda "Documentación")
   opts+=(consola "Salir a la consola")
   opts+=(apagar "Apagar o reiniciar")
-  op=$(whiptail --title "$T" --default-item "${op:-herrero}" --menu "Red: ${ip:-sin conexión (elige «Red y wifi»)}${ip:+   ·   Panel: http://${ip%% *}/}" \
-       24 78 15 "${opts[@]}" 3>&1 1>&2 2>&3) || { clear; exit 0; }
+  op=$(whiptail --title "$T" --default-item "${op:-kiosko}" --menu "Red: ${ip:-sin conexión (elige «Red y wifi»)}${ip:+   ·   Panel: http://${ip%% *}/}" \
+       25 78 16 "${opts[@]}" 3>&1 1>&2 2>&3) || { clear; exit 0; }
   case "$op" in
+    kiosko) ejecutar suite-kiosko ;;
     herrero) ejecutar herrero-tui ;;
     director) ejecutar director-tui ;;
     infinito) ejecutar infinito tui ;;

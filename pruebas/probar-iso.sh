@@ -3,6 +3,7 @@
 #   · la sesión live llega al menú de la suite en la consola (captura de pantalla)
 #   · el panel de la red local (HUD) responde y arranca cada app (web y gráficas por noVNC)
 #   · las TUI se abren desde el menú (capturas)
+#   · el kiosko abre cada proyecto a pantalla completa y vuelve al HUD con Super+Escape
 # Uso: pruebas/probar-iso.sh ISO CARPETA_DE_RESULTADOS
 # Necesita: qemu-system-x86_64, xorriso, socat, curl y python3 con Pillow (para pasar las capturas a PNG).
 set -uo pipefail
@@ -99,7 +100,7 @@ curl -fsS -m 10 http://127.0.0.1:18080/api/apps > "$OUT/apps-arrancadas.json" 2>
 
 nota ""
 nota "## TUI desde el menú de la consola"
-# orden del menú: herrero director infinito avatares freellmapi juegos oficina langgraph programador
+# orden del menú: kiosko herrero director infinito avatares freellmapi juegos oficina langgraph programador
 abrir() {  # abrir POSICION NOMBRE ESPERA SALIDA...
   local pos=$1 nombre=$2 espera=$3; shift 3
   tecla home
@@ -111,20 +112,95 @@ abrir() {  # abrir POSICION NOMBRE ESPERA SALIDA...
   sleep 5
   captura "tui-$nombre-salida"   # de vuelta en el menú
 }
-abrir 0 herrero 25 ctrl-c
-abrir 1 director 25 ctrl-q
-abrir 4 freellmapi 25 ctrl-q
-abrir 6 oficina 60 ctrl-q
-abrir 7 langgraph 30 ctrl-q
-abrir 8 programador 30 ctrl-q
-abrir 2 infinito 20 ctrl-c
+abrir 1 herrero 25 ctrl-c
+abrir 2 director 25 ctrl-q
+abrir 5 freellmapi 25 ctrl-q
+abrir 7 oficina 60 ctrl-q
+abrir 8 langgraph 30 ctrl-q
+abrir 9 programador 30 ctrl-q
+abrir 3 infinito 20 ctrl-c
 captura 02-menu-final
 nota "- capturas de cada TUI en los artefactos (tui-*.png)"
+
+nota ""
+nota "## Kiosko"
+# el HUD se reconoce por su título en color de acento, arriba a la izquierda
+es_hud() {  # es_hud CAPTURA
+  python3 - "$OUT/$1.png" <<'PY'
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB")
+w, h = im.size
+z = im.crop((0, 0, w // 5, h // 9)).getdata()
+sys.exit(sum(abs(r - 0xe8) + abs(g - 0xa3) + abs(b - 0x3d) < 60 for r, g, b in z) < 30)
+PY
+}
+esperar_pantalla() {  # esperar_pantalla hud|app CAPTURA SEGUNDOS
+  local i
+  for ((i = 0; i < $3; i += 3)); do
+    sleep 3
+    captura "$2" >/dev/null
+    if es_hud "$2"; then [[ $1 == hud ]] && return 0; else [[ $1 == app ]] && return 0; fi
+  done
+  return 1
+}
+# se empieza con todo parado, como quien enciende el equipo para usar el kiosko
+ids="$(python3 -c "import json;print(' '.join(a['id'] for a in json.load(open('$OUT/apps.json'))))" 2>/dev/null)"
+for id in $ids; do curl -fsS -m 60 -o /dev/null -X POST "http://127.0.0.1:18080/api/apps/$id/parar"; done
+sleep 15
+tecla home ret
+if esperar_pantalla hud kiosko-00-hud 60; then
+  bien "el kiosko se abre desde el menú"
+  n=0
+  for id in $ids; do
+    tecla home
+    for ((i = 0; i < n; i++)); do tecla down; done
+    n=$((n + 1))
+    # la primera captura puede ser del propio HUD con «Abriendo…»: se espera a que deje la pantalla
+    tecla ret
+    if esperar_pantalla app "kiosko-$id" 200; then
+      sleep 12; captura "kiosko-$id"
+      tecla meta_l-esc
+      if esperar_pantalla hud "kiosko-$id-vuelta" 30; then
+        bien "kiosko: $id se abre a pantalla completa y Super+Escape vuelve al HUD"
+      else
+        mal "kiosko: $id se abre, pero no vuelve al HUD"
+      fi
+    else
+      mal "kiosko: $id no llega a abrir su ventana"
+      tecla meta_l-esc; sleep 5
+    fi
+    tecla delete; sleep 12        # cerrarlo, para que el siguiente empiece con la memoria libre
+  done
+  captura kiosko-98-final
+  # Salir: del último proyecto se baja a las acciones del sistema y se confirma con una segunda pulsación
+  tecla end down
+  for _ in 1 2 3; do tecla right; done
+  tecla ret ret
+  sleep 15
+  captura kiosko-99-salida
+  if es_hud kiosko-99-salida; then mal "el kiosko no se cierra"; else bien "al salir se vuelve al menú de la consola"; fi
+else
+  mal "el kiosko no llega a mostrar el HUD"
+fi
+nota ""
+nota "Memoria en el kiosko (MB: proyecto y su servidor):"
+nota ""
+python3 - "$OUT/serie.log" <<'PY' | tee -a "$INFORME"
+import re, sys
+t = open(sys.argv[1], errors="replace").read()
+d = {}
+for m in re.finditer(r'"([\w-]+)": \{\s*"modo": "(\w+)",\s*"pausada": \w+,\s*"ram_mb": (\d+)', t):
+    d[m[1]] = max(d.get(m[1], 0), int(m[3]))
+for k, v in d.items():
+    print(f"- {k}: {v}")
+PY
 
 nota ""
 if [[ $FALLOS -eq 0 ]]; then nota "**Todo correcto.**"; else nota "**$FALLOS fallos.**"; fi
 if [[ $FALLOS -gt 0 ]]; then
   echo "----- diagnóstico del sistema (puerto serie) -----"
+  grep -a -A60 "===== kiosko" "$OUT/serie.log" | tail -150
   grep -a -A400 "diagnóstico de la suite" "$OUT/serie.log" | tail -250 || tail -100 "$OUT/serie.log"
 fi
 monitor "system_powerdown"
