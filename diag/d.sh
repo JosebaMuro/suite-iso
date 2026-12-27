@@ -1,4 +1,4 @@
-apt-get install -y -qq --no-install-recommends gcc libc6-dev pkgconf libsdl2-dev libwayland-dev >/dev/null
+apt-get install -y -qq --no-install-recommends gcc libc6-dev pkgconf libsdl2-dev libwayland-dev swaybg xdotool wtype >/dev/null
 bash kiosko/instalar.sh --solo-compilar; ln -s /opt/herrero/herrero /usr/local/bin/herrero
 export XDG_RUNTIME_DIR=/tmp/r HOME=/tmp/h WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman SUITE_KIOSKO_ROOT=1
 mkdir -p /tmp/r /tmp/h; chmod 700 /tmp/r; K=kiosko/suite-kiosko
@@ -9,6 +9,11 @@ python3 -c "
 from PIL import Image
 im=Image.open('/tmp/$t.png').convert('L'); w,h=im.size
 print('RESULTADO $t $n ancho', im.crop((0,0,w,50)).point(lambda v:255*(v>90)).getbbox(), 'abajo', im.crop((0,h-90,w,h)).point(lambda v:255*(v>25)).getbbox())"
+$K inicio >/dev/null; sleep 1; $K abrir herrero; sleep 2; WAYLAND_DISPLAY=$W wtype -s 500 -k Tab -s 100 -k Tab -s 100 "Nave de prueba" ; sleep 1.5; WAYLAND_DISPLAY=$W grim /tmp/v.png
+python3 -c "
+from PIL import Image, ImageChops
+a=Image.open('/tmp/$t.png').convert('L'); b=Image.open('/tmp/v.png').convert('L')
+print('RESPONDE $t $n', ImageChops.difference(a,b).point(lambda v:255*(v>30)).getbbox())"
 $K cerrar herrero; for i in $(seq 40); do $K estado | grep -q "\"abiertas\": {}" && break; sleep .5; done; sleep 1; done; done; $K estado; tail -5 /tmp/h/.local/state/suite-kiosko/kiosko.log
 
 python3 - <<'P'
