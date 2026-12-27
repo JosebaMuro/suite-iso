@@ -66,7 +66,7 @@ paquetes=(
   # panel de la LAN: servidor gráfico virtual por app, VNC en el navegador (noVNC) y nginx
   xvfb xauth x11vnc novnc websockify openbox x11-xserver-utils xdotool nginx-light
   # kiosko: compositor mínimo, terminal para el modo texto, teclado en pantalla, brillo y ventana web (WebKitGTK)
-  sway xwayland foot wvkbd brightnessctl python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+  sway swaybg xwayland foot wvkbd brightnessctl python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
 )
 apt-get install -y -qq --no-install-recommends "${paquetes[@]}" >/dev/null
 # Broadcom BCM43xx (controlador wl): se compila para el núcleo de la ISO; si falla, se sigue sin él
