@@ -50,6 +50,7 @@ fi
 if [[ $COMPILAR == 1 ]]; then
   # shellcheck disable=SC2046
   cc -O2 "$AQUI/hud.c" -o "$AQUI/suite-kiosko-hud" $(pkg-config --cflags --libs sdl2 wayland-client) -lm
+  cc -shared -fPIC -O2 "$AQUI/tamano.c" -o "$AQUI/suite-kiosko-tamano.so" -ldl
   strip "$AQUI/suite-kiosko-hud" 2>/dev/null || true
 fi
 

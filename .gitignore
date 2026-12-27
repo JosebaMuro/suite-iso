@@ -4,4 +4,5 @@ director-tui/build/
 director-tui/pubspec.lock
 __pycache__/
 kiosko/suite-kiosko-hud
+kiosko/suite-kiosko-tamano.so
 __pycache__/
