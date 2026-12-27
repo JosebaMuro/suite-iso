@@ -364,7 +364,7 @@ ldd "$SUITE/kiosko/suite-kiosko-hud" | grep 'not found' && falla "faltan bibliot
 for t in sway foot Xwayland; do command -v "$t" >/dev/null || falla "falta $t para el kiosko"; done
 /usr/bin/python3 -c 'import gi; gi.require_version("WebKit2", "4.1"); from gi.repository import WebKit2' \
   || falla "la ventana web del kiosko no carga"
-suite-kiosko lista
+/usr/local/bin/suite-kiosko lista
 
 paso "Documentación en $SUITE/docs"
 rm -rf "${SUITE:?}/docs"
