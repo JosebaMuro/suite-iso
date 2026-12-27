@@ -45,7 +45,7 @@ ORDENES = RUN / "suite-kiosko.sock"
 PANEL = "http://127.0.0.1:8090"
 PYTHON = os.environ.get("SUITE_PYTHON", "/usr/bin/python3")
 HUD_WS = "hud"
-VENTANA_HUD = '[app_id="^suite-hud$"]'
+FOTO = RUN / "suite-kiosko.bmp"   # la pantalla «Abriendo…», que queda de fondo mientras aparece la app
 
 DEFECTO = {
     "titulo": "Suite", "al_volver": "pausar", "una_a_la_vez": "no", "navegador": "auto", "app_inicial": "",
@@ -224,13 +224,6 @@ class Sway:
         self._lee(s)
         return s
 
-    def pantalla(self) -> tuple[int, int]:
-        """Tamaño de la pantalla en uso, ya girada y escalada."""
-        self._envia(self.c, 3)
-        s = self._lee(self.c)
-        r = next((o["rect"] for o in s if o.get("focused")), s[0]["rect"])
-        return r["width"], r["height"]
-
     def ventanas(self) -> dict[str, int]:
         """Ventanas de cada espacio de trabajo."""
         self._envia(self.c, self.ARBOL)
@@ -239,7 +232,7 @@ class Sway:
         def baja(n: dict, ws: str | None) -> None:
             if n.get("type") == "workspace":
                 ws = n["name"]
-            if n.get("pid") and ws and n.get("app_id") != "suite-hud":
+            if n.get("pid") and ws:
                 cuenta[ws] = cuenta.get(ws, 0) + 1
             for h in n.get("nodes", []) + n.get("floating_nodes", []):
                 baja(h, ws)
@@ -459,6 +452,8 @@ class Kiosko:
         self.hud: subprocess.Popen | None = None
         self.hud_buf = b""
         self.visible = ""          # id de la app en pantalla («» = HUD)
+        self.foto = False          # el HUD ya ha dejado el fondo «Abriendo…»
+        self.pendiente: tuple | None = None
         self.abriendo = ""         # id de la app que se está abriendo
         self.ultima = ""
         self.msg = ""
@@ -549,7 +544,7 @@ class Kiosko:
         if not self.hud:
             binario = os.environ.get("SUITE_HUD") or str(AQUI / "suite-kiosko-hud")
             self.hud = subprocess.Popen([binario, str(AQUI / "fuentes")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        env={**os.environ, "SDL_VIDEODRIVER": "wayland,x11"})
+                                        env={**os.environ, "SDL_VIDEODRIVER": "wayland,x11", "SUITE_FOTO": str(FOTO)})
             self.hud_buf = b""
             self.sel.register(self.hud.stdout, selectors.EVENT_READ, self.lee_hud)
         self.pinta()
@@ -582,6 +577,12 @@ class Kiosko:
         *lineas, self.hud_buf = (self.hud_buf + t).split(b"\n")
         for li in lineas:
             c = li.decode(errors="replace").split("\t")
+            if c[0] == "foto":
+                self.foto = True
+                self.lanza_pendiente()
+                if not self.hud:
+                    return
+                continue
             self.msg = ""
             if c[0] == "abrir":
                 self.abre(c[1], c[2])
@@ -630,7 +631,8 @@ class Kiosko:
         if modo not in f["modos"]:
             modo = self.modo(f)
         app = self.apps[id_] = App(f, modo)
-        self.abriendo = id_
+        self.msg = ""
+        self.abriendo, self.foto, self.pendiente = id_, False, None
         self.pinta()
         if modo == "gui" and f["tipo"] == "web":
             self.en_hilo(lambda: self.prepara_web(app), lambda r: self.lanza(app, r))
@@ -709,18 +711,28 @@ class Kiosko:
             return para_servidor(app)
         if isinstance(orden, Exception) or app.cerrando:
             return self.termina(app, "" if app.cerrando else f"{app.f['nombre']} no se ha podido abrir: {orden}")
-        pidfile = RUN / f"suite-kiosko-{app.id}.pid"
-        pidfile.unlink(missing_ok=True)
+        if self.hud and not self.foto:              # falta el fondo con «Abriendo…» que deja el HUD
+            self.pendiente = (time.monotonic(), app, orden)
+            return None
+        # La ventana tiene que nacer a la vista y sin nada encima: si no, las apps de Flutter (Efesto, Director
+        # de rol) se quedan a veces congeladas en su primera imagen, a 1280x720. Por eso el HUD no espera
+        # delante: deja su imagen como fondo de pantalla y se cierra ya
+        (RUN / f"suite-kiosko-{app.id}.pid").unlink(missing_ok=True)
         app.nacida, app.lanzada = time.monotonic(), True
-        # La ventana tiene que nacer en un espacio visible: si no, las apps de Flutter (Efesto, Director de rol)
-        # pierden el cambio de tamaño y se quedan en 1280x720. El HUD, con «Abriendo…», va con ella flotando
-        # encima, y deja libre la primera fila de la pantalla: si tapara la ventana entera, que nace pequeña en
-        # la esquina de arriba, para el compositor sería como estar oculta
-        w, h = self.sway.pantalla()
-        self.sway.orden(f"workspace {app.ws()}; {VENTANA_HUD} move container to workspace {app.ws()}; {VENTANA_HUD} floating enable, "
-                        f"border none, resize set {w} px {h - 1} px, move absolute position 0 1")
+        if self.hud:
+            self.sway.orden(f"output * bg {FOTO} fill")
+            time.sleep(.15)
         yo = shlex.join([sys.executable, str(Path(__file__).resolve()), "_app", app.id, "--", *orden])
-        self.sway.orden(f"workspace {app.ws()}; exec exec {yo}")
+        self.sway.orden(f"workspace {app.ws()}")
+        self.cierra_hud()
+        self.sway.orden(f"exec exec {yo}")           # sway pone su ventana en el espacio desde el que se lanzó
+        return None
+
+    def lanza_pendiente(self) -> None:
+        p, self.pendiente = self.pendiente, None
+        if p:
+            self.foto = True
+            self.lanza(p[1], p[2])
 
     def busca_pid(self, app: App) -> None:
         if not app.lanzada:
@@ -825,8 +837,10 @@ class Kiosko:
             self.sway.orden(f"workspace {HUD_WS}")
             self.abre_hud()
         else:
-            if not self.visible:                     # si acompañaba a la app que se abría, el HUD vuelve a su sitio
-                self.sway.orden(f"{VENTANA_HUD} move container to workspace {HUD_WS}; {VENTANA_HUD} floating disable; workspace {HUD_WS}")
+            if not self.visible and not self.hud:    # el HUD ya se había retirado para dejarle sitio
+                self.sway.orden(f"workspace {HUD_WS}")
+                self.ultima = app.id
+                self.abre_hud()
             self.pinta()
 
     def ventanas_cambian(self) -> None:
@@ -898,6 +912,8 @@ class Kiosko:
     # --- bucle
     def periodico(self) -> None:
         ahora = time.monotonic()
+        if self.pendiente and ahora - self.pendiente[0] > 1:
+            self.lanza_pendiente()
         for app in list(self.apps.values()):
             if not app.pid:
                 self.busca_pid(app)
@@ -988,6 +1004,7 @@ def conf_sway() -> str:
         "focus_follows_mouse no", "mouse_warping none", "focus_on_window_activation none", "xwayland enable",
         f"output * scale {max(.5, min(4, conf.numero('escala')))}",
         f"output * transform {int(conf.numero('rotar')) if conf['rotar'] in ('90', '180', '270') else 'normal'}",
+        f"output * bg #{conf.tema.get('fondo', '0e121b').lstrip('#')} solid_color",
         "seat * hide_cursor 4000",
         f'assign [app_id="^suite-hud$"] workspace {HUD_WS}',
         "input type:touchpad tap enabled", "input type:touchpad natural_scroll enabled",

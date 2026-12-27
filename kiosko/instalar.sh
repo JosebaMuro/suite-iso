@@ -27,7 +27,7 @@ done
 if [[ $PAQUETES == 1 ]]; then
   [[ $EUID -eq 0 ]] || { echo "Hace falta sudo." >&2; exit 1; }
   if [[ -e /run/ostree-booted ]]; then
-    faltan=(); for p in sway foot; do command -v "$p" >/dev/null || faltan+=("$p"); done
+    faltan=(); for p in sway swaybg foot; do command -v "$p" >/dev/null || faltan+=("$p"); done
     pkg-config --exists sdl2 wayland-client 2>/dev/null || faltan+=(gcc pkgconf SDL2-devel wayland-devel)
     if [[ ${#faltan[@]} -gt 0 ]]; then
       echo "Este sistema (Bazzite, Silverblue…) no se puede modificar en marcha. Ejecuta esto, reinicia y vuelve a lanzar el instalador:"
@@ -36,12 +36,12 @@ if [[ $PAQUETES == 1 ]]; then
     fi
   elif command -v apt-get >/dev/null; then
     apt-get update -qq
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sway xwayland foot wvkbd brightnessctl \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sway swaybg xwayland foot wvkbd brightnessctl \
       python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gcc libc6-dev pkg-config libsdl2-dev libwayland-dev
   elif command -v dnf >/dev/null; then
-    dnf install -y sway xorg-x11-server-Xwayland foot brightnessctl python3-gobject webkit2gtk4.1 gcc pkgconf SDL2-devel wayland-devel
+    dnf install -y sway swaybg xorg-x11-server-Xwayland foot brightnessctl python3-gobject webkit2gtk4.1 gcc pkgconf SDL2-devel wayland-devel
   elif command -v pacman >/dev/null; then
-    pacman -S --needed --noconfirm sway xorg-xwayland foot brightnessctl python-gobject webkit2gtk-4.1 gcc pkgconf sdl2 wayland
+    pacman -S --needed --noconfirm sway swaybg xorg-xwayland foot brightnessctl python-gobject webkit2gtk-4.1 gcc pkgconf sdl2 wayland
   else
     echo "Instala a mano sway, foot, Xwayland y las cabeceras de SDL2 y Wayland, y repite con --sin-paquetes." >&2; exit 1
   fi

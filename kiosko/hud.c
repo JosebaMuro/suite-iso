@@ -9,7 +9,7 @@
 //   app  ID NOMBRE DESCRIPCION ESTADO RAM_MB PICO_MB MODOS MODO     ESTADO: parada pausa marcha cerrando servidor
 //   sis  ID NOMBRE CONFIRMAR(0|1)
 //   sel ID · msg TEXTO · abriendo NOMBRE · tema CLAVE RRGGBB · letra FACTOR · titulo TEXTO
-// Salida: abrir ID MODO · modo ID MODO · cerrar ID · sis ID
+// Salida: foto (guardada en $SUITE_FOTO) · abrir ID MODO · modo ID MODO · cerrar ID · sis ID
 #define _GNU_SOURCE
 #include <SDL.h>
 #include <SDL_syswm.h>
@@ -370,6 +370,7 @@ static void memoria(int x, int y, int w) {  // regla de RAM: lo usado, lo que oc
     caja(x + w - dw - gw - px(14) + i * gw / 60, y + px(20) - gh, bw, gh, E.linea);
   }
 }
+static int foto_hecha;                 // la pantalla «Abriendo…» se guarda una vez: queda de fondo al cerrarse el HUD
 static int pinta(SDL_Window *v) {
   S = pantalla_toma(v); if (!S) return 0;
   W = S->w; H = S->h; int vertical = H > W;
@@ -384,8 +385,11 @@ static int pinta(SDL_Window *v) {
     escribe(1, 46, m, H / 2 - px(60), E.texto, t, W - 2 * m);
     parrafo(0, 21, m, H / 2 + px(4), W - 2 * m, 3, E.tenue, "Para volver aquí después: Super+Escape, o el botón central del mando.");
     memoria(m, H - px(76), W - 2 * m);
-    pantalla_ensena(v); return 1;
+    pantalla_ensena(v);
+    if (!foto_hecha && getenv("SUITE_FOTO")) { foto_hecha = 1; SDL_SaveBMP(S, getenv("SUITE_FOTO")); manda("foto"); }
+    return 1;
   }
+  foto_hecha = 0;
   // pie: memoria y acciones del sistema
   int y_mem = H - px(76), y_sis = y_mem - px(62), x = m;
   memoria(m, y_mem, W - 2 * m);
