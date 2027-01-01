@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Primer arranque del Debian instalado desde la ISO de la suite (no se ejecuta en live).
+# Primer arranque del Ubuntu instalado desde la ISO de la suite (no se ejecuta en live).
 # Herrero y Director de rol ya vienen instalados en /opt/suite; aquí se hace lo que depende
 # del equipo y del usuario creado en la instalación:
 #   · el usuario entra en los grupos video y render (gráfica para la IA)
-#   · controlador NVIDIA si hay gráfica NVIDIA (paquete nvidia-driver de Debian, de non-free)
+#   · controlador NVIDIA si hay gráfica NVIDIA (el que recomienda ubuntu-drivers)
 #   · paquete CUDA de Herrero (cuando el controlador ya funciona, tras reiniciar)
 #   · modelos de IA de Herrero
 #   · Oficina pasa a ser del usuario, para que pueda añadir los extras de su equipo
@@ -11,7 +11,7 @@
 # arranque. Registro: /var/log/suite-primer-arranque.log
 set -uo pipefail
 # en la sesión live no hay nada que hacer (el servicio ya lo evita; por si se lanza a mano)
-if grep -qw 'boot=live' /proc/cmdline || [[ -d /run/live/medium ]]; then exit 0; fi
+[[ -e /etc/suite/live ]] && exit 0
 MARCA=/var/lib/suite/primer-arranque.hecho
 LOG=/var/log/suite-primer-arranque.log
 mkdir -p /var/lib/suite
@@ -63,9 +63,9 @@ if [[ $WITH_NVIDIA == 1 ]] && has_nvidia_pci; then
     echo "controlador NVIDIA funcionando"
   elif ! hecho nvidia-instalado; then
     if [[ $red == 1 ]]; then
-      echo "instalando el controlador NVIDIA de Debian (nvidia-driver, con DKMS para este núcleo)"
+      echo "instalando el controlador NVIDIA que recomienda Ubuntu para esta gráfica"
       apt-get update -qq || true
-      if DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "linux-headers-$(uname -r)" nvidia-driver firmware-misc-nonfree; then
+      if DEBIAN_FRONTEND=noninteractive ubuntu-drivers install && command -v nvidia-smi >/dev/null; then
         marcar nvidia-instalado
         echo "controlador instalado: el paquete CUDA de Herrero se instala tras reiniciar"
       fi

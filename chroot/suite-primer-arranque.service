@@ -2,8 +2,8 @@
 Description=Suite · configurar el equipo y los proyectos en el primer arranque
 Wants=network-online.target
 After=network-online.target
-# no en la sesión live (boot=live), solo en el sistema instalado
-ConditionKernelCommandLine=!boot=live
+# no en la sesión live, solo en el sistema instalado
+ConditionPathExists=!/etc/suite/live
 ConditionPathExists=!/var/lib/suite/primer-arranque.hecho
 
 [Service]

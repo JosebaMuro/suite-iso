@@ -1,28 +1,30 @@
 #!/usr/bin/env bash
-# ISO live de Debian en modo texto (sin escritorio) con la suite ya instalada: Herrero, Director de
-# rol (Rol-master), 9000 tokens (Infinito, con FreeLLMAPI y el editor de avatares), Juegos Reunidos,
-# Oficina (Agente IA / Nexus-Office), LangGraph Chat y Programador (CodeForge).
+# ISO live de Ubuntu en modo texto (sin escritorio) con la suite ya instalada: Efesto (antes Herrero),
+# Director de rol (Rol-master), 9000 tokens (Infinito, con FreeLLMAPI y el editor de avatares), Juegos
+# Reunidos, Oficina (Agente IA / Nexus-Office), LangGraph Chat y Programador (CodeForge).
 # Repositorio: https://github.com/JosebaMuro/suite-iso
 #
-# Parte de la ISO oficial «Debian live standard» (sin escritorio), abre su sistema
-# (live/filesystem.squashfs), instala dentro con apt lo que hace falta (firmware wifi, NetworkManager,
-# el servidor gráfico virtual del panel…) y los proyectos en /opt/suite, y vuelve a generar la ISO con
-# el mismo arranque (BIOS y UEFI). Así:
-#   · en la sesión live la consola abre el menú de la suite con las TUI de todos los proyectos
-#   · el kiosko (segunda entrada del arranque, o suite-kiosko) abre los proyectos a pantalla completa en el
-#     propio equipo, sin escritorio
+# Parte de la ISO oficial «Ubuntu Server» LTS (sin escritorio). Su sistema va en capas squashfs que se
+# montan una sobre otra (casper/); aquí no se toca ninguna y se añaden dos:
+#   casper/ubuntu-server-minimal.ubuntu-server.suite.squashfs        lo que se instala con apt y los
+#       proyectos en /opt/suite. Es lo que ve la sesión live y lo que el instalador copia al disco
+#   casper/ubuntu-server-minimal.ubuntu-server.suite.live.squashfs   solo la sesión live (usuario, consola)
+# Así:
+#   · al arrancar se abre el kiosko gráfico: los proyectos a pantalla completa en el propio equipo, sin
+#     escritorio. Hay otra entrada para gráficas problemáticas
+#   · en modo texto (tercera entrada, o al salir del kiosko) queda el menú de la suite con las TUI
 #   · las GUI se publican en la red local bajo un único panel (HUD) en http://IP-del-equipo/
-#   · el instalador de Debian (menú de arranque «Install») copia al disco el sistema live tal cual, y
+#   · el instalador de Ubuntu Server (última entrada de la suite en el arranque) instala «Ubuntu con la suite», y
 #     en el primer arranque del sistema instalado un servicio pone lo que depende del equipo y del
 #     usuario: controlador NVIDIA, paquete CUDA y modelos de IA de Herrero (chroot/primer-arranque.sh)
 #
 #   sudo ./construir-iso.sh                          descarga lo necesario y construye la ISO
-#   sudo ./construir-iso.sh --iso debian-live-13.8.0-amd64-standard.iso
+#   sudo ./construir-iso.sh --iso ubuntu-26.04.1-live-server-amd64.iso
 #
 # Opciones:
-#   --iso FICHERO       ISO original de Debian live standard (si no, se descarga y se comprueba su SHA256)
-#   --version V         versión de Debian live que descargar (p. ej. 13.8.0; por defecto la actual)
-#   --salida FICHERO    ISO resultante (por defecto debian-live-V-suite-amd64.iso)
+#   --iso FICHERO       ISO original de Ubuntu Server (si no, se descarga y se comprueba su SHA256)
+#   --version V         versión de Ubuntu que descargar (p. ej. 26.04.1; por defecto la última 26.04.x)
+#   --salida FICHERO    ISO resultante (por defecto ubuntu-V-suite-amd64.iso)
 #   --herrero TAR       Efesto-linux-x64.tar.gz ya descargado
 #   --director TAR      DirectorDeRol-linux-x64.tar.gz ya descargado
 #   --director-src CARPETA  código de Rol-master ya descargado (para compilar el motor de director-tui)
@@ -52,7 +54,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GH=https://github.com/JosebaMuro
-VERSION=actual
+SERIE=26.04   # LTS de la que se toma la última revisión publicada
+VERSION=""
 ISO=""
 OUT=""
 HERRERO_TAR=""
@@ -108,7 +111,7 @@ while [[ $# -gt 0 ]]; do
     --sin-modelos) WITH_MODELS=0 ;;
     --trabajo) WORK="${2:?falta la carpeta}"; shift ;;
     --rapido) COMP=(-comp zstd -Xcompression-level 15) ;;
-    -h|--help|--ayuda) sed -n '2,49p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help|--ayuda) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fallo "opción desconocida: $1 (usa --ayuda)" ;;
   esac
   shift
@@ -116,7 +119,7 @@ done
 
 [[ $EUID -eq 0 ]] || fallo "ejecútalo con sudo (hace falta para el chroot)"
 [[ "$(uname -m)" == x86_64 ]] || fallo "hay que construirla en un equipo x86-64"
-for t in xorriso unsquashfs mksquashfs curl unzip sha256sum md5sum chroot; do
+for t in xorriso mksquashfs curl unzip sha256sum md5sum chroot; do
   command -v "$t" >/dev/null || fallo "falta $t: sudo apt install xorriso squashfs-tools curl unzip"
 done
 mkdir -p "$WORK"
@@ -136,27 +139,21 @@ url_asset() {
 
 # ------------------------------------------------------------------ descargas
 if [[ -z "$ISO" ]]; then
-  if [[ $VERSION == actual ]]; then
-    base="https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid"
-  else
-    base="https://cdimage.debian.org/cdimage/archive/$VERSION-live/amd64/iso-hybrid"
-    curl -fsSI "$base/SHA256SUMS" >/dev/null 2>&1 \
-      || base="https://cdimage.debian.org/debian-cd/$VERSION-live/amd64/iso-hybrid"
-  fi
+  base="https://releases.ubuntu.com/$(cut -d. -f1,2 <<<"${VERSION:-$SERIE}")"
   sums="$(curl -fsSL "$base/SHA256SUMS")" || fallo "no se pudo leer $base/SHA256SUMS"
-  name="$(awk '$2 ~ /^debian-live-.*-amd64-standard\.iso$/ {print $2; exit}' <<<"$sums")"
-  sum="$(awk -v n="$name" '$2==n {print $1; exit}' <<<"$sums")"
-  [[ -n "$name" && -n "$sum" ]] || fallo "no encuentro la ISO standard en $base"
+  name="$(awk '{sub(/^\*/, "", $2); print $2}' <<<"$sums" | grep -E "^ubuntu-${VERSION:-[0-9.]+}-live-server-amd64\.iso$" | sort -V | tail -1)" || true
+  sum="$(awk -v n="$name" '{sub(/^\*/, "", $2)} $2==n {print $1; exit}' <<<"$sums")"
+  [[ -n "$name" && -n "$sum" ]] || fallo "no encuentro la ISO de Ubuntu Server en $base"
   ISO="$DL/$name"
-  paso "ISO de Debian live: $name"
+  paso "ISO de Ubuntu Server: $name"
   [[ -f "$ISO" ]] || dl "$base/$name" "$ISO" || fallo "no se pudo descargar $base/$name"
   echo "$sum  $ISO" | sha256sum -c --quiet || { rm -f "$ISO"; fallo "la ISO descargada está dañada"; }
   ok "SHA256 correcto"
 fi
 [[ -f "$ISO" ]] || fallo "no existe $ISO"
-DEBV="$(basename "$ISO" | sed -n 's/^debian-live-\([0-9.]*\)-.*/\1/p')"
-DEBV="${DEBV:-$VERSION}"
-OUT="${OUT:-$PWD/debian-live-$DEBV-suite-amd64.iso}"
+UBV="$(basename "$ISO" | sed -n 's/^ubuntu-\([0-9.]*\)-.*/\1/p')"
+UBV="${UBV:-${VERSION:-$SERIE}}"
+OUT="${OUT:-$PWD/ubuntu-$UBV-suite-amd64.iso}"
 
 if [[ -z "$INSTALADOR" ]]; then
   paso "Instalador completo de la suite (scripts/instalar-ubuntu.sh de Herrero)"
@@ -223,22 +220,41 @@ if [[ $WITH_DIRECTOR == 1 && -z "$DIRECTOR_SRC" ]]; then
 fi
 
 # ------------------------------------------------------------------ sistema live
-# La ISO live de Debian trae todo el sistema en live/filesystem.squashfs; el instalador de Debian
-# (live-installer) lo copia al disco, así que lo que se ponga aquí queda también en el sistema instalado
-SQ=/live/filesystem.squashfs
-paso "Sistema live de la ISO ($SQ)"
-rm -rf "$WORK/iso" "$RAIZ"
-mkdir -p "$WORK/iso/live" "$WORK/iso/boot/grub" "$WORK/iso/isolinux"
-xorriso -osirrox on -indev "$ISO" -extract "$SQ" "$WORK/iso$SQ" \
-  -extract /live/filesystem.packages "$WORK/iso/live/filesystem.packages" \
-  -extract /md5sum.txt "$WORK/iso/md5sum.txt" -extract /sha256sum.txt "$WORK/iso/sha256sum.txt" \
-  -extract /boot/grub/grub.cfg "$WORK/iso/boot/grub/grub.cfg" \
-  -extract /isolinux/live.cfg "$WORK/iso/isolinux/live.cfg" >/dev/null 2>&1 || true
-[[ -f "$WORK/iso$SQ" ]] || fallo "no se pudo extraer $SQ (¿es una ISO live de Debian?)"
+# casper monta en orden las capas que dicen los puntos del nombre; una capa nueva es lo que cambia
+# sobre las anteriores (la parte de arriba de un overlay)
+C_SRV=ubuntu-server-minimal.ubuntu-server
+C_SUITE=$C_SRV.suite
+C_LIVE=$C_SUITE.live
+CAPAS=(ubuntu-server-minimal "$C_SRV")
+montado=()
+desmontar() {  # desmontar [N]: todo, o lo montado después de los N primeros
+  local i
+  for ((i = ${#montado[@]} - 1; i >= ${1:-0}; i--)); do
+    umount "${montado[$i]}" 2>/dev/null || umount -l "${montado[$i]}" 2>/dev/null || true
+    unset "montado[$i]"
+  done
+}
+trap desmontar EXIT
+montar() { mount "$@" && montado+=("${*: -1}"); }
+
+paso "Sistema de la ISO"
+rm -rf "$WORK/iso" "$WORK/capas" "$RAIZ"
+mkdir -p "$WORK/iso/casper" "$WORK/iso/boot/grub" "$WORK/capas" "$RAIZ"
+extraer=()
+for c in "${CAPAS[@]}"; do extraer+=(-extract "/casper/$c.squashfs" "$WORK/capas/$c.squashfs"); done
+xorriso -osirrox on -indev "$ISO" "${extraer[@]}" \
+  -extract /casper/install-sources.yaml "$WORK/iso/casper/install-sources.yaml" \
+  -extract /md5sum.txt "$WORK/iso/md5sum.txt" \
+  -extract /boot/grub/grub.cfg "$WORK/iso/boot/grub/grub.cfg" >/dev/null 2>&1 || true
 chmod -R u+w "$WORK/iso"
-unsquashfs -no-progress -d "$RAIZ" "$WORK/iso$SQ" >/dev/null
-rm -f "$WORK/iso$SQ"
-ok "Debian $(cat "$RAIZ/etc/debian_version"), $(du -sh "$RAIZ" | cut -f1) descomprimidos"
+debajo=""   # capas de debajo, de arriba abajo, como las quiere overlay
+for c in "${CAPAS[@]}"; do
+  [[ -f "$WORK/capas/$c.squashfs" ]] || fallo "la ISO no trae casper/$c.squashfs (¿es una ISO de Ubuntu Server?)"
+  mkdir -p "$WORK/capas/$c"
+  montar -o loop,ro "$WORK/capas/$c.squashfs" "$WORK/capas/$c"
+  debajo="$WORK/capas/$c${debajo:+:$debajo}"
+done
+ok "$(. "$WORK/capas/ubuntu-server-minimal/etc/os-release" && echo "$PRETTY_NAME")"
 
 if [[ $WITH_PROGRAMADOR == 1 ]]; then
   # Programador (CodeForge) se prepara aquí, fuera del chroot: llama-server portable compilado del
@@ -311,15 +327,40 @@ LANZ
 fi
 
 # ------------------------------------------------------------------ chroot
-montado=()
-desmontar() {
-  local i
-  for ((i = ${#montado[@]} - 1; i >= 0; i--)); do umount -l "${montado[$i]}" 2>/dev/null || true; done
-  montado=()
+BASE_MONTADA=${#montado[@]}
+# abrir_capa CAPA: $RAIZ pasa a ser el sistema con esa capa encima (lo que se escriba queda en ella) y
+# listo para entrar con chroot
+abrir_capa() {
+  mkdir -p "$WORK/capas/$1" "$WORK/capas/$1.tmp"
+  # sin redirect_dir ni metacopy: la capa tiene que valer suelta, dentro de un squashfs
+  montar -t overlay overlay \
+    -o "lowerdir=$debajo,upperdir=$WORK/capas/$1,workdir=$WORK/capas/$1.tmp,index=off,metacopy=off,redirect_dir=off" "$RAIZ"
+  montar --bind /dev "$RAIZ/dev"
+  montar --bind /dev/pts "$RAIZ/dev/pts"
+  montar -t proc proc "$RAIZ/proc"
+  montar -t sysfs sysfs "$RAIZ/sys"
+  montar -t tmpfs tmpfs "$RAIZ/run"
+  # red dentro del chroot (apt y pip): /etc/resolv.conf es un enlace a /run, que aquí es temporal
+  mkdir -p "$RAIZ/run/systemd/resolve"
+  cp -L /etc/resolv.conf "$RAIZ/run/systemd/resolve/stub-resolv.conf"
 }
-trap desmontar EXIT
-montar() { mount "$@" && montado+=("${*: -1}"); }
+# cerrar_capa CAPA: la comprime en la ISO y la deja de base para la siguiente
+cerrar_capa() {
+  du -sx --block-size=1 --apparent-size "$RAIZ" | cut -f1 > "$WORK/iso/casper/$1.size"
+  chroot "$RAIZ" dpkg-query -W --showformat='${Package}\t${Version}\n' > "$WORK/iso/casper/$1.manifest"
+  desmontar "$BASE_MONTADA"
+  rm -rf "$WORK/capas/$1.tmp"
+  paso "Comprimir la capa $1 (${COMP[1]}; puede tardar un rato)"
+  mksquashfs "$WORK/capas/$1" "$WORK/iso/casper/$1.squashfs" "${COMP[@]}" -noappend -no-progress -quiet
+  ok "$(du -h "$WORK/iso/casper/$1.squashfs" | cut -f1)"
+  debajo="$WORK/capas/$1:$debajo"
+}
+entrar() {
+  chroot "$RAIZ" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin TERM=dumb \
+    ${http_proxy:+http_proxy="$http_proxy"} ${https_proxy:+https_proxy="$https_proxy"} /bin/bash "$@"
+}
 
+abrir_capa "$C_SUITE"
 paso "Instalar la suite en el sistema de la ISO"
 IN="$RAIZ/tmp/suite-iso"
 rm -rf "$IN"
@@ -366,78 +407,93 @@ rm -f "$IN"/kiosko/suite-kiosko-{hud,tamano.so}   # se compila dentro, con las b
 cp "$INSTALADOR" "$IN/instalar-ubuntu.sh"
 printf 'WITH_NVIDIA=%s\nWITH_MODELS=%s\n' "$WITH_NVIDIA" "$WITH_MODELS" > "$IN/suite-iso.conf"
 
-montar --bind /dev "$RAIZ/dev"
-montar --bind /dev/pts "$RAIZ/dev/pts"
-montar -t proc proc "$RAIZ/proc"
-montar -t sysfs sysfs "$RAIZ/sys"
-montar -t tmpfs tmpfs "$RAIZ/run"
-# red dentro del chroot (apt y pip): el resolv.conf del equipo que construye
-mv "$RAIZ/etc/resolv.conf" "$WORK/resolv.conf.iso" 2>/dev/null || true
-cp -L /etc/resolv.conf "$RAIZ/etc/resolv.conf"
-chroot "$RAIZ" /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin TERM=dumb \
-  /bin/bash /tmp/suite-iso/chroot/personalizar.sh
-rm -f "$RAIZ/etc/resolv.conf"
-if [[ -e "$WORK/resolv.conf.iso" || -L "$WORK/resolv.conf.iso" ]]; then mv "$WORK/resolv.conf.iso" "$RAIZ/etc/resolv.conf"; fi
-desmontar
+entrar /tmp/suite-iso/chroot/personalizar.sh
 rm -rf "$RAIZ/tmp/suite-iso"
-# lista de paquetes de la ISO (la usa el instalador para saber qué quitar al acabar)
-chroot "$RAIZ" dpkg-query -W --showformat='${Package}\t${Version}\n' > "$WORK/iso/live/filesystem.packages"
-ok "$(du -sh "$RAIZ" | cut -f1) con la suite"
+ok "$(du -sxh "$WORK/capas/$C_SUITE" | cut -f1) añadidos"
+cerrar_capa "$C_SUITE"
 
-# ------------------------------------------------------------------ arranque en español
-# live-config lee idioma, teclado y zona horaria de la línea de arranque
-for f in "$WORK/iso/boot/grub/grub.cfg" "$WORK/iso/isolinux/live.cfg"; do
-  [[ -f $f ]] || continue
-  sed -i -E '/boot=live/ { /locales=/! s/boot=live components/boot=live components locales=es_ES.UTF-8 keyboard-layouts=es timezone=Europe\/Madrid/ }' "$f"
-  sed -i 's/Live system (amd64)/Suite · Debian live (modo texto)/; s/\^Live system (amd64)/^Suite · Debian live (modo texto)/' "$f"
-done
+paso "Sesión live"
+abrir_capa "$C_LIVE"
+mkdir -p "$RAIZ/tmp/suite-iso"
+cp "$HERE/chroot/live.sh" "$RAIZ/tmp/suite-iso/"
+entrar /tmp/suite-iso/live.sh
+rm -rf "$RAIZ/tmp/suite-iso"
+cerrar_capa "$C_LIVE"
+desmontar
+rm -rf "$WORK/capas"
 
-# segunda entrada del arranque: la misma sesión live, que abre directamente el kiosko gráfico
-python3 - "$WORK/iso/boot/grub/grub.cfg" "$WORK/iso/isolinux/live.cfg" <<'PY' || fallo "no se pudo añadir la entrada del kiosko al arranque"
-import re, sys
+# ------------------------------------------------------------------ instalador y arranque
+paso "Instalador y menú de arranque"
+# el instalador ofrece (y marca) Ubuntu con la suite; los Ubuntu Server de la ISO original siguen ahí
+python3 - "$WORK/iso/casper/install-sources.yaml" "$C_SUITE" "$(cat "$WORK/iso/casper/$C_SUITE.size")" <<'PY' \
+  || fallo "no se pudo añadir la suite al instalador"
+import sys
 from pathlib import Path
-grub, isolinux = map(Path, sys.argv[1:])
-def duplica(f, patron):
-    s = f.read_text(encoding="utf-8")
-    m = re.search(patron, s, re.S | re.M)
-    if not m:
-        return False
-    b = m[0]
-    n = b.replace("(modo texto)", "(kiosko gráfico)").replace("boot=live components", "boot=live components suite.kiosko")
-    n = re.sub(r"--hotkey=\w", "--hotkey=k", n)
-    n = re.sub(r"(?m)^label (\S+)", r"label \1-kiosko", n)
-    n = re.sub(r"(?m)^\s*menu default\n", "", n).replace("^Suite", "Suite").replace("kiosko gráfico", "^kiosko gráfico" if "menu label" in n else "kiosko gráfico")
-    if "suite.kiosko" not in n:
-        return False
-    f.write_text(s[:m.end()] + n + s[m.end():], encoding="utf-8")
-    return True
-ok = grub.exists() and duplica(grub, r'^menuentry "Suite · Debian live \(modo texto\)".*?^\}\n')
-if isolinux.exists() and not duplica(isolinux, r"^label \S+\n(?:(?!^label ).)*?menu label \^?Suite · Debian live \(modo texto\)(?:(?!^label ).)*"):
-    print("  aviso: isolinux no tiene la entrada del kiosko (arranque BIOS): está en el menú de la suite", file=sys.stderr)
-sys.exit(not ok)
+f, capa, tam = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+s = f.read_text(encoding="utf-8")
+if "\nsources:\n" not in s or "- default: true\n" not in s:
+    sys.exit("install-sources.yaml no tiene el formato esperado")
+s = s.replace("- default: true\n", "- default: false\n")
+s = s.replace("\nsources:\n", f"""
+sources:
+- default: true
+  description:
+    en: Text-mode Ubuntu Server with every project of the suite, the LAN panel and the kiosk.
+    es: Ubuntu Server en modo texto con todos los proyectos de la suite, el panel de la red local y el kiosko.
+  id: suite
+  locale_support: locale-only
+  name:
+    en: Ubuntu + Suite
+    es: Ubuntu con la suite
+  path: {capa}.squashfs
+  size: {tam}
+  type: fsimage-layered
+  variant: server
+""", 1)
+f.write_text(s, encoding="utf-8")
 PY
 
-# ------------------------------------------------------------------ squashfs e ISO
-paso "Comprimir el sistema live (${COMP[1]}; tarda un rato)"
-mksquashfs "$RAIZ" "$WORK/iso$SQ" "${COMP[@]}" -noappend -no-progress -quiet
-rm -rf "$RAIZ"
-ok "$(du -h "$WORK/iso$SQ" | cut -f1)"
+# entradas nuevas delante de la del instalador; casper lee de ahí la capa, el usuario y el teclado
+python3 - "$WORK/iso/boot/grub/grub.cfg" "$C_LIVE" <<'PY' || fallo "no se pudo cambiar el menú de arranque"
+import re, sys
+from pathlib import Path
+f, capa = Path(sys.argv[1]), sys.argv[2]
+s = f.read_text(encoding="utf-8")
+m = re.search(r'^menuentry "Try or Install Ubuntu Server"', s, re.M)
+if not m:
+    sys.exit("grub.cfg no tiene la entrada de Ubuntu Server")
+def entrada(titulo, tecla, extra=""):
+    return f"""menuentry "{titulo}" --hotkey={tecla} {{
+    set gfxpayload=keep
+    linux  /casper/vmlinuz layerfs-path={capa}.squashfs username=suite hostname=suite console-setup/layoutcode=es{extra} ---
+    initrd /casper/initrd
+}}
+"""
+# la primera es la que arranca sola. La compatible no usa el controlador de la grafica sino la pantalla que
+# deja preparada el firmware (simpledrm), que funciona con cualquiera
+s = (s[:m.start()].replace("set timeout=30", "set timeout=8")
+     + entrada("Suite - Ubuntu live (grafico)", "g", " suite.kiosko")
+     + entrada("Suite - Ubuntu live (grafico, modo compatible)", "c", " suite.kiosko nomodeset")
+     + entrada("Suite - Ubuntu live (modo texto)", "t", " suite.texto")
+     + 'menuentry "Instalar Ubuntu con la suite en el disco" --hotkey=i' + s[m.end():])
+f.write_text(s, encoding="utf-8")
+PY
 
+# ------------------------------------------------------------------ ISO
 paso "Sumas de comprobación"
 mapas=()
 while read -r f; do
   f="${f#"$WORK/iso"}"
   mapas+=(-map "$WORK/iso$f" "$f")
-done < <(find "$WORK/iso" -type f ! -name md5sum.txt ! -name sha256sum.txt)
+done < <(find "$WORK/iso" -type f ! -name md5sum.txt)
 ( cd "$WORK/iso"
   while read -r f; do
-    m="$(md5sum "$f" | cut -d' ' -f1)"; s="$(sha256sum "$f" | cut -d' ' -f1)"
-    [[ -f md5sum.txt ]] && sed -i "s|^[0-9a-f]*  ${f//./\\.}\$|$m  $f|" md5sum.txt
-    [[ -f sha256sum.txt ]] && sed -i "s|^[0-9a-f]*  ${f//./\\.}\$|$s  $f|" sha256sum.txt
-  done < <(find . -type f ! -name md5sum.txt ! -name sha256sum.txt) )
-for f in md5sum.txt sha256sum.txt; do
-  [[ -f "$WORK/iso/$f" ]] && mapas+=(-map "$WORK/iso/$f" "/$f")
-done
+    m="$(md5sum "$f" | cut -d' ' -f1)"
+    grep -vF "  $f" md5sum.txt > "$WORK/md5.tmp" || true
+    echo "$m  $f" >> "$WORK/md5.tmp"
+    mv "$WORK/md5.tmp" md5sum.txt
+  done < <(find . -type f ! -name md5sum.txt) )
+mapas+=(-map "$WORK/iso/md5sum.txt" /md5sum.txt)
 
 paso "Generar $OUT"
 rm -f "$OUT"
@@ -449,5 +505,5 @@ rm -rf "$WORK/iso"
 ( cd "$(dirname "$OUT")" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256" )
 paso "Listo: $OUT ($(du -h "$OUT" | cut -f1))"
 echo "    Grábala en un USB (p. ej. con  sudo dd if=$OUT of=/dev/sdX bs=4M status=progress oflag=sync,"
-echo "    o con balenaEtcher / Ventoy). Al arrancar sale el menú de la suite; el panel de las GUI queda"
+echo "    o con balenaEtcher / Ventoy). Al arrancar sale el kiosko gráfico de la suite; el panel de las GUI queda"
 echo "    en http://IP-del-equipo/ para cualquier navegador de la red local."

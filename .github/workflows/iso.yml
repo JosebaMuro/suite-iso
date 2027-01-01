@@ -1,13 +1,14 @@
-name: ISO de Debian live con la suite
+name: ISO de Ubuntu con la suite
 
-# Construye la ISO live de Debian en modo texto con la suite ya instalada (README.md): Herrero,
+# Construye la ISO live de Ubuntu Server en modo texto con la suite ya instalada (README.md): Herrero,
 # Director de rol, 9000 tokens con FreeLLMAPI y el editor de avatares, Juegos Reunidos, Oficina,
 # LangGraph Chat y Programador (CodeForge), cada uno con su TUI, y las GUI en el panel de la red local.
-# Despues la arranca en una maquina virtual y prueba el panel, las apps y las TUI (pruebas/probar-iso.sh).
+# Despues la arranca en una maquina virtual y prueba el panel, las apps, las TUI y el kiosko
+# (pruebas/probar-iso.sh), y la instala en un disco virtual y arranca el resultado (pruebas/probar-instalacion.sh).
 #
 # · En cada push a una rama claude/** que toque la ISO: construye y prueba (no publica).
 # · A mano (pestaña Actions, desde main): construye, prueba y publica, troceada en partes de 1,9 GB
-#   (limite de GitHub: 2 GB por fichero), en la release «iso-debian». Desde otra rama publica en
+#   (limite de GitHub: 2 GB por fichero), en la release «iso-ubuntu». Desde otra rama publica en
 #   «iso-prueba», para probarla en un equipo sin tocar la ISO buena.
 on:
   push:
@@ -25,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Versión de Debian live (vacío = la actual)"
+        description: "Versión de Ubuntu Server (vacío = la última 26.04.x)"
         type: string
         default: ""
       director:
@@ -33,7 +34,7 @@ on:
         type: boolean
         default: true
       publicar:
-        description: "Publicar en la release iso-debian (desde otra rama: iso-prueba); si no, solo se construye y se prueba"
+        description: "Publicar en la release iso-ubuntu (desde otra rama: iso-prueba); si no, solo se construye y se prueba"
         type: boolean
         default: true
       nota:
@@ -66,7 +67,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xorriso squashfs-tools unzip python3-pip cmake ninja-build g++ libvulkan-dev \
-            glslc spirv-headers qemu-system-x86 socat python3-pil
+            glslc spirv-headers qemu-system-x86 ovmf socat python3-pil
           # KVM para la maquina virtual de la prueba
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
             | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
@@ -78,10 +79,10 @@ jobs:
         run: |
           v="${{ inputs.version }}"
           if [[ -z "$v" ]]; then
-            v="$(curl -fsSL https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/SHA256SUMS \
-              | grep -o 'debian-live-[0-9.]*-amd64-standard.iso' | head -1 | sed 's/debian-live-\(.*\)-amd64.*/\1/')"
+            v="$(curl -fsSL https://releases.ubuntu.com/26.04/SHA256SUMS \
+              | grep -o 'ubuntu-[0-9.]*-live-server-amd64.iso' | sort -V | tail -1 | sed 's/ubuntu-\(.*\)-live.*/\1/')"
           fi
-          echo "$v" > debian-version.txt
+          echo "$v" > ubuntu-version.txt
           gh api repos/JosebaMuro/Herrero/releases/latest -q .tag_name > herrero-version.txt
           gh api repos/JosebaMuro/Rol-master/releases/tags/linux-latest \
             -q '.assets[] | select(.name == "DirectorDeRol-linux-x64.tar.gz") | .updated_at[0:10]' > director-fecha.txt
@@ -92,26 +93,39 @@ jobs:
             -q '.assets[] | select(.name == "juegos-linux.tar.gz") | .updated_at[0:10]' > juegos-fecha.txt
           gh api repos/JosebaMuro/Programador/contents/pyproject.toml -H "Accept: application/vnd.github.raw" \
             | sed -n 's/^version = "\(.*\)"/\1/p' > programador-version.txt
-          echo "Debian live $(cat debian-version.txt) · Efesto $(cat herrero-version.txt) · Director de rol linux-latest del $(cat director-fecha.txt)"
+          echo "Ubuntu $(cat ubuntu-version.txt) · Efesto $(cat herrero-version.txt) · Director de rol linux-latest del $(cat director-fecha.txt)"
           echo "9000 tokens $(cat infinito-version.txt) · Oficina $(cat oficina-version.txt) · Juegos linux-latest del $(cat juegos-fecha.txt) · LangGraph Chat $(cat langgraph-version.txt) · Programador $(cat programador-version.txt)"
       - name: Construir la ISO
+        id: construir
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v="$(cat debian-version.txt)"
-          opts=(--version "$v" --trabajo "$RUNNER_TEMP/trabajo-iso" --salida "$PWD/debian-live-$v-suite-amd64.iso")
+          v="$(cat ubuntu-version.txt)"
+          opts=(--version "$v" --trabajo "$RUNNER_TEMP/trabajo-iso" --salida "$PWD/ubuntu-$v-suite-amd64.iso")
           [[ "${{ inputs.director }}" == false ]] && opts+=(--sin-director)
           sudo --preserve-env=GH_TOKEN ./construir-iso.sh "${opts[@]}"
-          sudo chown "$USER:" debian-live-*-suite-amd64.iso*
-          ls -l debian-live-*-suite-amd64.iso*
+          sudo chown "$USER:" ubuntu-*-suite-amd64.iso*
+          ls -l ubuntu-*-suite-amd64.iso*
           # la carpeta de trabajo ya no hace falta: deja sitio para la maquina virtual
-          sudo rm -rf "$RUNNER_TEMP/trabajo-iso/raiz"
+          sudo rm -rf "$RUNNER_TEMP/trabajo-iso"
           df -h /
       - name: Probar la ISO en una máquina virtual
         run: |
-          iso=$(ls debian-live-*-suite-amd64.iso)
+          iso=$(ls ubuntu-*-suite-amd64.iso)
           pruebas/probar-iso.sh "$iso" prueba
           cat prueba/informe.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Comprobar que arranca sola en la interfaz gráfica
+        if: ${{ !cancelled() && steps.construir.outcome == 'success' }}
+        run: |
+          iso=$(ls ubuntu-*-suite-amd64.iso)
+          pruebas/probar-grafico.sh "$iso" prueba/grafico
+          cat prueba/grafico/informe.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Instalarla en un disco virtual y arrancar el sistema instalado
+        if: ${{ !cancelled() && steps.construir.outcome == 'success' }}
+        run: |
+          iso=$(ls ubuntu-*-suite-amd64.iso)
+          pruebas/probar-instalacion.sh "$iso" prueba/instalacion
+          cat prueba/instalacion/informe.md >> "$GITHUB_STEP_SUMMARY"
       - name: Resultados de la prueba
         if: always()
         uses: actions/upload-artifact@v4
@@ -122,27 +136,27 @@ jobs:
       - name: Trocear
         if: github.event_name == 'workflow_dispatch' && inputs.publicar
         run: |
-          iso=$(ls debian-live-*-suite-amd64.iso)
+          iso=$(ls ubuntu-*-suite-amd64.iso)
           mkdir dist
           split -b 1900M -d -a 1 "$iso" "dist/$iso.parte"
           rm "$iso"
           mv "$iso.sha256" dist/
           ( cd dist && sha256sum "$iso".parte* > partes.sha256 )
           ls -l dist
-      - name: Publicar en la release iso-debian (o iso-prueba si no es main)
+      - name: Publicar en la release iso-ubuntu (o iso-prueba si no es main)
         if: github.event_name == 'workflow_dispatch' && inputs.publicar
         env:
           GH_TOKEN: ${{ github.token }}
           NOTA: ${{ inputs.nota }}
-          RELEASE: ${{ github.ref == 'refs/heads/main' && 'iso-debian' || 'iso-prueba' }}
+          RELEASE: ${{ github.ref == 'refs/heads/main' && 'iso-ubuntu' || 'iso-prueba' }}
         run: |
           iso=$(ls dist/*.sha256 | grep -v partes | xargs basename | sed 's/\.sha256$//')
           partes=$(ls dist/"$iso".parte* | xargs -n1 basename | paste -sd+)
           tam=$(du -ch dist/"$iso".parte* | tail -1 | cut -f1)
-          notes="" titulo="ISO de Debian live con la suite"
+          notes="" titulo="ISO de Ubuntu con la suite"
           if [[ $RELEASE == iso-prueba ]]; then
             titulo="ISO de prueba (rama $GITHUB_REF_NAME)"
-            notes="**ISO de prueba** de la rama \`$GITHUB_REF_NAME\`. La buena está en la release iso-debian.
+            notes="**ISO de prueba** de la rama \`$GITHUB_REF_NAME\`. La buena está en la release iso-ubuntu.
 
           "
           fi
@@ -151,10 +165,11 @@ jobs:
 
           "
           fi
-          notes+="Debian $(cat debian-version.txt) live en modo texto (sin escritorio) con la suite ya instalada,
-          también en la sesión live. Al arrancar se abre el menú de la suite con la TUI de cada proyecto, y las
-          GUI se ven desde cualquier equipo de la red en un único panel: http://IP-del-equipo/
-          La segunda entrada del arranque abre el kiosko gráfico: los proyectos a pantalla completa, sin escritorio.
+          notes+="Ubuntu Server $(cat ubuntu-version.txt) LTS en modo texto (sin escritorio) con la suite ya instalada,
+          también en la sesión live. Al arrancar se abre la interfaz gráfica (kiosko): los proyectos a
+          pantalla completa, con un HUD que se personaliza desde la pantalla. Las GUI también se ven desde cualquier equipo de la red en un único panel: http://IP-del-equipo/
+          Si la pantalla se queda en negro, elige «modo compatible» en el arranque. En «modo texto» está el menú con las TUI.
+          La última entrada de la suite instala Ubuntu con la suite en el disco.
 
           Incluye:
           - Efesto (antes Herrero) $(cat herrero-version.txt)

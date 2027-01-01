@@ -124,7 +124,7 @@ def sistema() -> dict:
     except OSError:
         arriba = 0
     return {
-        "equipo": socket.gethostname(), "ips": ips(), "live": Path("/run/live/medium").exists(),
+        "equipo": socket.gethostname(), "ips": ips(), "live": Path("/etc/suite/live").exists(),
         "ram_mb": mem.get("MemTotal", 0), "ram_libre_mb": mem.get("MemAvailable", 0),
         "carga": carga, "arriba_s": arriba,
     }
