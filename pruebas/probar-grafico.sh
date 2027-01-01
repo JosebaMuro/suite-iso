@@ -22,7 +22,8 @@ captura() {
   monitor "screendump $TMP/$1.ppm"; sleep 1
   python3 -c "from PIL import Image; Image.open('$TMP/$1.ppm').save('$OUT/$1.png')" 2>/dev/null
 }
-KVM=(); [[ -w /dev/kvm ]] && KVM=(-enable-kvm -cpu host)
+# sin KVM todo va entre 5 y 50 veces más lento, y el procesador por defecto de QEMU no le vale a numpy
+if [[ -w /dev/kvm ]]; then KVM=(-enable-kvm -cpu host); else KVM=(-cpu max); fi
 
 arranque() {  # arranque NOMBRE TEXTO TECLA [OPCIONES DE QEMU…]
   local nombre=$1 texto=$2 tecla=$3 i; shift 3
@@ -46,6 +47,7 @@ arranque() {  # arranque NOMBRE TEXTO TECLA [OPCIONES DE QEMU…]
 }
 
 echo "# Arranque gráfico de la ISO" > "$INFORME"
+[[ ${KVM[0]} == -enable-kvm ]] || nota "- ⚠️ sin KVM: máquina virtual emulada"
 nota ""
 arranque bios "BIOS" ""
 OVMF="$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -1)"

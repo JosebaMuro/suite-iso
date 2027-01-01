@@ -57,7 +57,8 @@ xorriso -as mkisofs -quiet -V CIDATA -J -r -o "$TMP/semilla.iso" "$TMP/semilla" 
 xorriso -osirrox on -indev "$ISO" -extract /casper/vmlinuz "$TMP/vmlinuz" -extract /casper/initrd "$TMP/initrd" \
   >/dev/null 2>&1 || { mal "no se pudo sacar el núcleo de la ISO"; exit 1; }
 truncate -s 60G "$TMP/disco.img"
-KVM=(); [[ -w /dev/kvm ]] && KVM=(-enable-kvm -cpu host)
+# sin KVM todo va entre 5 y 50 veces más lento, y el procesador por defecto de QEMU no le vale a numpy
+if [[ -w /dev/kvm ]]; then KVM=(-enable-kvm -cpu host); else KVM=(-cpu max); nota "- ⚠️ sin KVM: máquina virtual emulada"; fi
 COMUN=("${KVM[@]}" -m 8192 -smp 4 -drive "file=$TMP/disco.img,format=raw,if=virtio,cache=unsafe,discard=unmap"
        -device virtio-net-pci,netdev=n0 -vga std -display none -monitor "unix:$MON,server,nowait")
 

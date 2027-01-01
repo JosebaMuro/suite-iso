@@ -108,6 +108,8 @@ jobs:
           ls -l ubuntu-*-suite-amd64.iso*
           # la carpeta de trabajo ya no hace falta: deja sitio para la maquina virtual
           sudo rm -rf "$RUNNER_TEMP/trabajo-iso"
+          # sin KVM la prueba tarda el triple y falla por lenta: mejor parar aquí
+          ls -l /dev/kvm; test -w /dev/kvm
           df -h /
       - name: Probar la ISO en una máquina virtual
         run: |

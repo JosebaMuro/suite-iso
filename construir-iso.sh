@@ -78,8 +78,7 @@ WITH_PROGRAMADOR=1
 WITH_NVIDIA=1
 WITH_MODELS=1
 WORK="$PWD/trabajo-iso"
-# zstd y no xz: ocupa algo más, pero se lee varias veces más deprisa. Con xz, instalar en el disco
-# se pasaba 25 minutos descomprimiendo
+# zstd y no xz: la ISO ocupa un 2 % más, pero se lee bastante más deprisa
 COMP=(-comp zstd -Xcompression-level 19 -b 256K)
 
 c_h=$'\e[1;36m'; c_ok=$'\e[1;32m'; c_err=$'\e[1;31m'; c_0=$'\e[0m'
@@ -337,8 +336,17 @@ abrir_capa() {
   # sin redirect_dir ni metacopy: la capa tiene que valer suelta, dentro de un squashfs
   montar -t overlay overlay \
     -o "lowerdir=$debajo,upperdir=$WORK/capas/$1,workdir=$WORK/capas/$1.tmp,index=off,metacopy=off,redirect_dir=off" "$RAIZ"
-  montar --bind /dev "$RAIZ/dev"
-  montar --bind /dev/pts "$RAIZ/dev/pts"
+  # un /dev propio: con el del equipo, lo que instala apt le cambia los permisos (p. ej. a /dev/kvm)
+  montar -t tmpfs -o mode=755 tmpfs "$RAIZ/dev"
+  local n
+  for n in null:3 zero:5 full:7 random:8 urandom:9; do mknod -m 666 "$RAIZ/dev/${n%:*}" c 1 "${n#*:}"; done
+  mknod -m 666 "$RAIZ/dev/tty" c 5 0
+  ln -s /proc/self/fd "$RAIZ/dev/fd"
+  for n in stdin:0 stdout:1 stderr:2; do ln -s "/proc/self/fd/${n#*:}" "$RAIZ/dev/${n%:*}"; done
+  mkdir -m 1777 "$RAIZ/dev/shm"
+  mkdir "$RAIZ/dev/pts"
+  montar -t devpts -o newinstance,ptmxmode=0666,mode=620,gid=5 devpts "$RAIZ/dev/pts"
+  ln -s pts/ptmx "$RAIZ/dev/ptmx"
   montar -t proc proc "$RAIZ/proc"
   montar -t sysfs sysfs "$RAIZ/sys"
   montar -t tmpfs tmpfs "$RAIZ/run"
