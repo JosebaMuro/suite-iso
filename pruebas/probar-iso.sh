@@ -3,10 +3,12 @@
 #   · la sesión live llega al menú de la suite en la consola (captura de pantalla)
 #   · el panel de la red local (HUD) responde y arranca cada app (web y gráficas por noVNC)
 #   · las TUI se abren desde el menú (capturas)
-#   · el kiosko abre cada proyecto a pantalla completa y vuelve al HUD con Super+Escape
+#   · el kiosko abre cada proyecto a pantalla completa, vuelve al HUD con Super+Escape y se personaliza
+# Arranca en modo texto; el arranque gráfico, que es el normal, lo comprueba probar-grafico.sh.
 # Uso: pruebas/probar-iso.sh ISO CARPETA_DE_RESULTADOS
 # Necesita: qemu-system-x86_64, xorriso, socat, curl y python3 con Pillow (para pasar las capturas a PNG).
 set -uo pipefail
+AQUI="$(cd "$(dirname "$0")" && pwd)"
 ISO="$(realpath "${1:?falta la ISO}")"
 OUT="$(mkdir -p "${2:?falta la carpeta de resultados}" && cd "$2" && pwd)"
 TMP="$(mktemp -d)"
@@ -50,14 +52,15 @@ nota "ISO: $(basename "$ISO") ($(du -h "$ISO" | cut -f1))"
 nota ""
 
 # arranque directo del sistema live (sin el menú de GRUB): núcleo e initrd de la propia ISO
-xorriso -osirrox on -indev "$ISO" -extract /live/vmlinuz "$TMP/vmlinuz" -extract /live/initrd.img "$TMP/initrd" \
+xorriso -osirrox on -indev "$ISO" -extract /casper/vmlinuz "$TMP/vmlinuz" -extract /casper/initrd "$TMP/initrd" \
   >/dev/null 2>&1 || { mal "no se pudo sacar el núcleo de la ISO"; exit 1; }
-KVM=(); [[ -w /dev/kvm ]] && KVM=(-enable-kvm -cpu host)
+# sin KVM todo va entre 5 y 50 veces más lento, y el procesador por defecto de QEMU no le vale a numpy
+if [[ -w /dev/kvm ]]; then KVM=(-enable-kvm -cpu host); else KVM=(-cpu max); nota "- ⚠️ sin KVM: máquina virtual emulada"; fi
 FWD="hostfwd=tcp:127.0.0.1:18080-:80"
 for p in 8101 8102 8103 8104 8105 8111 8112 8113 8114; do FWD+=",hostfwd=tcp:127.0.0.1:1$p-:$p"; done
 qemu-system-x86_64 "${KVM[@]}" -m 8192 -smp 4 -cdrom "$ISO" \
   -kernel "$TMP/vmlinuz" -initrd "$TMP/initrd" \
-  -append "boot=live components suite.prueba console=tty0 console=ttyS0,115200 locales=es_ES.UTF-8 keyboard-layouts=es timezone=Europe/Madrid" \
+  -append "layerfs-path=ubuntu-server-minimal.ubuntu-server.suite.live.squashfs username=suite hostname=suite console-setup/layoutcode=es suite.texto suite.prueba console=ttyS0,115200 console=tty0" \
   -netdev "user,id=n0,$FWD" -device virtio-net-pci,netdev=n0 \
   -vga std -display none -monitor "unix:$MON,server,nowait" -serial "file:$OUT/serie.log" &
 QEMU=$!
@@ -124,17 +127,7 @@ nota "- capturas de cada TUI en los artefactos (tui-*.png)"
 
 nota ""
 nota "## Kiosko"
-# el HUD se reconoce por su título en color de acento, arriba a la izquierda
-es_hud() {  # es_hud CAPTURA
-  python3 - "$OUT/$1.png" <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert("RGB")
-w, h = im.size
-z = im.crop((0, 0, w // 5, h // 9)).getdata()
-sys.exit(sum(abs(r - 0xe8) + abs(g - 0xa3) + abs(b - 0x3d) < 60 for r, g, b in z) < 30)
-PY
-}
+es_hud() { python3 "$AQUI/hud_visible.py" "$OUT/$1.png"; }  # es_hud CAPTURA
 visible() { grep -a 'kiosko-visible:' "$OUT/serie.log" | tail -1 | tr -d '\r' | awk '{print $2}'; }
 esperar_visible() {  # esperar_visible ID|hud|cerrado SEGUNDOS: lo que el propio kiosko dice tener en pantalla
   local i
@@ -144,6 +137,7 @@ esperar_visible() {  # esperar_visible ID|hud|cerrado SEGUNDOS: lo que el propio
 colores() {  # colores CAPTURA: colores distintos, para distinguir una app pintada de una pantalla vacía
   python3 -c "from PIL import Image; print(len(Image.open('$OUT/$1.png').convert('RGB').getcolors(1 << 24)))"
 }
+colores_de() { python3 -c "from PIL import Image; print(Image.open('$OUT/$1.png').convert('RGB').getpixel((3, 3)))"; }   # color del fondo
 esperar_pantalla() {  # esperar_pantalla hud|app CAPTURA SEGUNDOS
   local i
   for ((i = 0; i < $3; i += 3)); do
@@ -192,10 +186,15 @@ sys.exit(all(sum(im.getpixel((x, im.height - 6))) < 6 for x in range(im.width //
     fi
     tecla delete; sleep 12        # cerrarlo, para que el siguiente empiece con la memoria libre
   done
+  # «Personalizar»: se cambia la distribución y el tema, y tiene que verse y quedar guardado
+  antes="$(colores_de kiosko-00-hud)"
+  tecla end down ret; sleep 3; captura kiosko-90-personalizar
+  tecla home right; sleep 2; tecla down right; sleep 2; tecla esc; sleep 3; captura kiosko-91-personalizado
+  if [[ "$(colores_de kiosko-91-personalizado)" != "$antes" ]]; then bien "kiosko: el HUD se personaliza desde la pantalla"; else mal "kiosko: «Personalizar» no cambia el HUD"; fi
   captura kiosko-98-final
   # Salir: del último proyecto se baja a las acciones del sistema y se confirma con una segunda pulsación
   tecla end down
-  for _ in 1 2 3; do tecla right; done
+  for _ in 1 2 3 4; do tecla right; done
   tecla ret ret
   sleep 15
   captura kiosko-99-salida

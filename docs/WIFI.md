@@ -64,7 +64,7 @@ sudo nmcli connection up "MiRed"
    Para que quede así en el sistema instalado:
    `echo -e "blacklist b43\nblacklist bcma\nblacklist ssb\nblacklist brcmsmac" | sudo tee /etc/modprobe.d/wl.conf`.
 4. **Llaves USB Realtek recientes** (RTL8811CU, 8821CU, 8812BU, 8822BU, 8814AU, 8852…): el núcleo de
-   Debian 13 trae controladores `rtw88`/`rtw89` para casi todas. Si la tuya no sale, a veces basta con
+   Ubuntu 26.04 trae controladores `rtw88`/`rtw89` para casi todas. Si la tuya no sale, a veces basta con
    desenchufarla y volverla a enchufar, o `sudo usb_modeswitch` cuando aparece como «CD-ROM» (modo
    instalación de Windows).
 5. Reinicia la red: `sudo systemctl restart NetworkManager`.
@@ -80,9 +80,9 @@ sudo nmcli connection up "MiRed"
 ## Para comprobar que hay internet
 
 ```bash
-ping -c3 deb.debian.org
+ping -c3 archive.ubuntu.com
 nmcli general status
 ```
 
-Si `ping 1.1.1.1` funciona pero `ping deb.debian.org` no, son los DNS: ponlos a mano con
+Si `ping 1.1.1.1` funciona pero `ping archive.ubuntu.com` no, son los DNS: ponlos a mano con
 `sudo nmcli connection modify "MiRed" ipv4.dns "1.1.1.1 8.8.8.8" && sudo nmcli connection up "MiRed"`.

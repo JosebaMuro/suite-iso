@@ -7,9 +7,11 @@
 //
 // Entrada, campos separados por tabuladores y «fin» para aplicar:
 //   app  ID NOMBRE DESCRIPCION ESTADO RAM_MB PICO_MB MODOS MODO     ESTADO: parada pausa marcha cerrando servidor
+//   aj   ID NOMBRE DESCRIPCION VALOR MENOS MAS INTRO      fila de «Personalizar»: su valor y lo que dicen los botones
 //   sis  ID NOMBRE CONFIRMAR(0|1)
-//   sel ID · msg TEXTO · abriendo NOMBRE · tema CLAVE RRGGBB · letra FACTOR · titulo TEXTO
+//   sel ID · msg TEXTO · abriendo NOMBRE · tema CLAVE RRGGBB · letra FACTOR · titulo TEXTO · ver lista|mosaico|sinreloj|sinmedidor
 // Salida: foto (guardada en $SUITE_FOTO) · abrir ID MODO · modo ID MODO · cerrar ID · sis ID
+//   aj ID -1|1|0 (0: Intro) · atras (Escape en «Personalizar»)
 #define _GNU_SOURCE
 #include <SDL.h>
 #include <SDL_syswm.h>
@@ -31,14 +33,14 @@
 
 #define MAX_APPS 96
 #define MAX_SIS 12
-typedef struct { char id[48], nombre[80], desc[320], estado[16], modos[16], modo[8]; int ram, pico; } App;
+typedef struct { char id[48], nombre[80], desc[320], estado[16], modos[16], modo[8]; int ram, pico; char valor[64], bot[3][32]; } App;
 typedef struct { char id[32], nombre[48]; int confirmar; } Sis;
 typedef struct {
   App apps[MAX_APPS]; int n;
   Sis sis[MAX_SIS]; int ns;
   char sel[48], msg[400], abriendo[80], titulo[48];
   Uint32 fondo, panel, linea, texto, tenue, acento, aviso;
-  float letra;
+  float letra; int mosaico, sinreloj, sinmedidor;
 } Estado;
 
 static Estado E, nuevo;             // E: lo que se ve; nuevo: lo que está llegando
@@ -46,7 +48,7 @@ static SDL_mutex *cerrojo;
 static Uint32 EV_DATOS;
 static SDL_Surface *S;
 static float u = 1;                 // unidad: 1 a 1280x720
-static int W, H, foco_sis = -1, sel = 0, scroll = 0, confirmando = -1;
+static int W, H, foco_sis = -1, sel = 0, scroll = 0, confirmando = -1, cols = 1;   // cols: columnas del mosaico (1: lista)
 
 // ---------------------------------------------------------------- pantalla
 // SDL2 en Wayland solo da una superficie de ventana a través de OpenGL (decenas de MB de Mesa). Aquí se
@@ -228,13 +230,21 @@ static void linea(char *l) {
     copia(a->id, sizeof a->id, C(1)); copia(a->nombre, sizeof a->nombre, C(2)); copia(a->desc, sizeof a->desc, C(3));
     copia(a->estado, sizeof a->estado, C(4)); a->ram = atoi(C(5)); a->pico = atoi(C(6));
     copia(a->modos, sizeof a->modos, C(7)); copia(a->modo, sizeof a->modo, C(8));
+  } else if (!strcmp(c[0], "aj") && nuevo.n < MAX_APPS) {
+    App *a = &nuevo.apps[nuevo.n++];
+    copia(a->id, sizeof a->id, C(1)); copia(a->nombre, sizeof a->nombre, C(2)); copia(a->desc, sizeof a->desc, C(3));
+    copia(a->valor, sizeof a->valor, C(4)); for (int i = 0; i < 3; i++) copia(a->bot[i], sizeof a->bot[i], C(5 + i));
+    copia(a->estado, sizeof a->estado, "parada"); copia(a->modos, sizeof a->modos, "aj");
   } else if (!strcmp(c[0], "sis") && nuevo.ns < MAX_SIS) {
     Sis *s = &nuevo.sis[nuevo.ns++]; copia(s->id, sizeof s->id, C(1)); copia(s->nombre, sizeof s->nombre, C(2)); s->confirmar = atoi(C(3));
   } else if (!strcmp(c[0], "sel")) copia(nuevo.sel, sizeof nuevo.sel, C(1));
   else if (!strcmp(c[0], "msg")) copia(nuevo.msg, sizeof nuevo.msg, C(1));
   else if (!strcmp(c[0], "abriendo")) copia(nuevo.abriendo, sizeof nuevo.abriendo, C(1));
   else if (!strcmp(c[0], "titulo")) copia(nuevo.titulo, sizeof nuevo.titulo, C(1));
-  else if (!strcmp(c[0], "letra")) { float f = atof(C(1)); nuevo.letra = f < .7f ? .7f : f > 2 ? 2 : f; }
+  else if (!strcmp(c[0], "ver")) {
+    if (!strcmp(C(1), "mosaico")) nuevo.mosaico = 1; else if (!strcmp(C(1), "sinreloj")) nuevo.sinreloj = 1;
+    else if (!strcmp(C(1), "sinmedidor")) nuevo.sinmedidor = 1;
+  } else if (!strcmp(c[0], "letra")) { float f = atof(C(1)); nuevo.letra = f < .7f ? .7f : f > 2 ? 2 : f; }
   else if (!strcmp(c[0], "tema")) {
     Uint32 v = strtoul(C(2), NULL, 16); const char *k = C(1);
     if (!strcmp(k, "fondo")) nuevo.fondo = v; else if (!strcmp(k, "panel")) nuevo.panel = v; else if (!strcmp(k, "linea")) nuevo.linea = v;
@@ -243,7 +253,9 @@ static void linea(char *l) {
   } else if (!strcmp(c[0], "fin")) {
     SDL_LockMutex(cerrojo);
     char antes[48] = ""; if (E.n && sel < E.n) copia(antes, sizeof antes, E.apps[sel].id);
+    int ajustes = E.n && !strcmp(E.apps[0].modos, "aj");
     E = nuevo; por_defecto(&nuevo);
+    if (ajustes != (E.n && !strcmp(E.apps[0].modos, "aj"))) foco_sis = confirmando = -1, scroll = 0;   // entra o sale de «Personalizar»
     const char *busca = E.sel[0] ? E.sel : antes;
     int s = 0; for (int i = 0; i < E.n; i++) if (!strcmp(E.apps[i].id, busca)) s = i;
     sel = s; if (foco_sis >= E.ns) foco_sis = -1;
@@ -260,12 +272,14 @@ static int lector(void *x) {
 static void manda(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); va_end(a); putchar('\n'); fflush(stdout); }
 
 // ---------------------------------------------------------------- acciones
-enum { Z_APP = 1, Z_SIS, Z_ABRIR, Z_MODO, Z_CERRAR };
+enum { Z_APP = 1, Z_SIS, Z_ABRIR, Z_MODO, Z_CERRAR, Z_MENOS, Z_MAS };
 typedef struct { SDL_Rect r; int tipo, i; } Zona;
 static Zona Z[MAX_APPS + MAX_SIS + 4]; static int nz;
 static void zona(int x, int y, int w, int h, int tipo, int i) { if (nz < (int)SDL_arraysize(Z)) Z[nz++] = (Zona){{x, y, w, h}, tipo, i}; }
 
 static int abierta(App *a) { return !strcmp(a->estado, "pausa") || !strcmp(a->estado, "marcha") || !strcmp(a->estado, "cerrando"); }
+static int es_ajuste(void) { return sel < E.n && !strcmp(E.apps[sel].modos, "aj"); }
+static void ajusta(int d) { if (es_ajuste() && (!d ? E.apps[sel].bot[2][0] : E.apps[sel].bot[0][0])) manda("aj\t%s\t%d", E.apps[sel].id, d); }
 static void abre(void) {
   if (E.abriendo[0]) return;
   if (foco_sis >= 0) {
@@ -273,6 +287,7 @@ static void abre(void) {
     if (s->confirmar && confirmando != foco_sis) { confirmando = foco_sis; return; }
     confirmando = -1; manda("sis\t%s", s->id); return;
   }
+  if (es_ajuste()) { ajusta(E.apps[sel].bot[2][0] ? 0 : 1); return; }
   if (sel < E.n) manda("abrir\t%s\t%s", E.apps[sel].id, E.apps[sel].modo);
 }
 static void cambia_modo(void) {
@@ -289,6 +304,13 @@ static void mueve(int dx, int dy) {
     if (dy > 0 && E.n) { foco_sis = -1; sel = 0; }
     return;
   }
+  if (es_ajuste() && dx) { ajusta(dx); return; }
+  if (cols > 1) {                    // mosaico: las cuatro flechas eligen y el modo se cambia con Tab
+    int s = sel + dx + dy * cols;
+    if (dy > 0 && s >= E.n && sel / cols < (E.n - 1) / cols) s = E.n - 1;
+    if (s >= 0 && s < E.n) sel = s; else if (dy && E.ns) foco_sis = 0;
+    return;
+  }
   if (dx) { cambia_modo(); return; }
   if (dy > 0) { if (sel < E.n - 1) sel++; else if (E.ns) foco_sis = 0; }
   if (dy < 0) { if (sel > 0) sel--; else if (E.ns) foco_sis = 0; }
@@ -298,11 +320,13 @@ static void toca(int x, int y, int tactil) {
     SDL_Point p = {x, y}; if (!SDL_PointInRect(&p, &Z[k].r)) continue;
     int i = Z[k].i;
     switch (Z[k].tipo) {
-      case Z_APP: { int ya = foco_sis < 0 && sel == i; foco_sis = -1; sel = i; confirmando = -1; if (ya || !tactil) abre(); break; }
+      case Z_APP: { int ya = foco_sis < 0 && sel == i; foco_sis = -1; sel = i; confirmando = -1; if ((ya || !tactil) && !es_ajuste()) abre(); break; }
       case Z_SIS: if (foco_sis != i) confirmando = -1; foco_sis = i; abre(); break;
       case Z_ABRIR: abre(); break;
       case Z_MODO: cambia_modo(); break;
       case Z_CERRAR: cierra(); break;
+      case Z_MENOS: ajusta(-1); break;
+      case Z_MAS: ajusta(1); break;
     }
     return;
   }
@@ -323,6 +347,14 @@ static void detalle(int x, int y, int w, int h) {
   int estrecho = h < px(230), alto_b = px(48);
   y += escribe(1, estrecho ? 32 : 46, x, y, E.texto, a->nombre, w) ? px(estrecho ? 38 : 58) : 0;
   y += parrafo(0, 21, x, y, w < px(560) ? w : px(560), estrecho ? 2 : 4, E.tenue, a->desc) + px(10);
+  if (es_ajuste()) {
+    escribe(1, 30, x, y, E.acento, a->valor, w);
+    int by = y0 + h - alto_b - (estrecho ? 0 : px(40)), bx = x;
+    if (a->bot[0][0]) { bx += boton(bx, by, alto_b, a->bot[0], 0, Z_MENOS) + px(12); bx += boton(bx, by, alto_b, a->bot[1], !a->bot[2][0], Z_MAS) + px(12); }
+    if (a->bot[2][0]) boton(bx, by, alto_b, a->bot[2], foco_sis < 0, Z_ABRIR);
+    if (!estrecho) escribe(0, 17, x, y0 + h - px(22), E.tenue, a->bot[0][0] ? "Izquierda y derecha: cambiar    Escape: terminar" : "Intro: hacerlo    Escape: terminar", w);
+    return;
+  }
   t[0] = 0;
   if (!strcmp(a->estado, "pausa")) { mb(b, sizeof b, a->ram); snprintf(t, sizeof t, "En pausa, ocupa %s y nada de CPU", b); }
   else if (!strcmp(a->estado, "marcha")) { mb(b, sizeof b, a->ram); snprintf(t, sizeof t, "Abierta de fondo, ocupa %s", b); }
@@ -378,21 +410,21 @@ static int pinta(SDL_Window *v) {
   nz = 0; SDL_FillRect(S, NULL, E.fondo);
   int m = px(40), y = px(28); char t[128]; time_t ahora = time(NULL); struct tm *tm = localtime(&ahora);
   escribe(1, 24, m, y, E.acento, E.titulo, 0);
-  strftime(t, sizeof t, "%H:%M", tm); escribe(1, 24, W - m - ancho(1, 24, t), y, E.texto, t, 0);
+  strftime(t, sizeof t, "%H:%M", tm); if (!E.sinreloj) escribe(1, 24, W - m - ancho(1, 24, t), y, E.texto, t, 0);
 
   if (E.abriendo[0]) {
     snprintf(t, sizeof t, "Abriendo %s…", E.abriendo);
     escribe(1, 46, m, H / 2 - px(60), E.texto, t, W - 2 * m);
     parrafo(0, 21, m, H / 2 + px(4), W - 2 * m, 3, E.tenue, "Para volver aquí después: Super+Escape, o el botón central del mando.");
-    memoria(m, H - px(76), W - 2 * m);
+    if (!E.sinmedidor) memoria(m, H - px(76), W - 2 * m);
     pantalla_ensena(v);
     if (!foto_hecha && getenv("SUITE_FOTO")) { foto_hecha = 1; SDL_SaveBMP(S, getenv("SUITE_FOTO")); manda("foto"); }
     return 1;
   }
   foto_hecha = 0;
   // pie: memoria y acciones del sistema
-  int y_mem = H - px(76), y_sis = y_mem - px(62), x = m;
-  memoria(m, y_mem, W - 2 * m);
+  int y_mem = H - (E.sinmedidor ? 0 : px(76)), y_sis = y_mem - px(62), x = m;
+  if (!E.sinmedidor) memoria(m, y_mem, W - 2 * m);
   int total = 0; for (int i = 0; i < E.ns; i++) total += ancho(0, 20, E.sis[i].nombre) + px(28);
   float ts = total > W - 2 * m + px(28) ? 20.f * (W - 2 * m) / total : 20;
   for (int i = 0; i < E.ns; i++) {
@@ -407,6 +439,32 @@ static int pinta(SDL_Window *v) {
   int ly = px(84), fin = y_sis - px(14), fila = px(48), lw = vertical ? W - 2 * m : (int)(W * .40f), dh = px(270);
   int lh = (vertical ? fin - dh - px(20) : fin) - ly;
   if (!E.n) { parrafo(0, 24, m, ly, W - 2 * m, 4, E.texto, "No hay ningún proyecto instalado. Añade una ficha en /etc/suite/kiosko.d y aparecerá aquí."); }
+  cols = 1;
+  if (E.mosaico && E.n && !es_ajuste()) {
+    int hueco = px(12), ancho_t = W - 2 * m, dh2 = vertical ? dh : px(185), alto = fin - dh2 - px(20) - ly;
+    cols = ancho_t / px(270); if (cols < 2) cols = 2; if (cols > 6) cols = 6;
+    int filas = (E.n + cols - 1) / cols, tw = (ancho_t - hueco * (cols - 1)) / cols, th = alto / SDL_max(1, SDL_min(filas, alto / px(74))) - hueco;
+    if (th > px(130)) th = px(130);
+    if (th < px(40)) th = px(40);
+    int ven = SDL_max(1, (alto + hueco) / (th + hueco)), fs = sel / cols;
+    if (fs < scroll) scroll = fs;
+    if (fs >= scroll + ven) scroll = fs - ven + 1;
+    if (scroll > filas - ven) scroll = SDL_max(0, filas - ven);
+    for (int i = scroll * cols; i < E.n && i < (scroll + ven) * cols; i++) {
+      App *a = &E.apps[i]; int f = i == sel, ab = abierta(a), tx = m + i % cols * (tw + hueco), ty = ly + (i / cols - scroll) * (th + hueco);
+      caja(tx, ty, tw, th, E.panel);
+      if (f) { Uint32 c = foco_sis < 0 ? E.acento : E.tenue; for (int k = 0; k < 3; k++) marco(tx + k * lin(), ty + k * lin(), tw - 2 * k * lin(), th - 2 * k * lin(), c); }
+      escribe(f, 25, tx + px(16), ty + (th - px(ab ? 47 : 25)) / 2, f ? E.texto : E.tenue, a->nombre, tw - px(32));
+      if (ab) escribe(0, 17, tx + px(16), ty + (th - px(47)) / 2 + px(29), E.acento, !strcmp(a->estado, "pausa") ? "en pausa" : !strcmp(a->estado, "marcha") ? "de fondo" : "cerrando", 0);
+      zona(tx, ty, tw, th, Z_APP, i);
+    }
+    if (filas > ven) {
+      int bx = W - m + px(8), t_h = ven * (th + hueco) - hueco, bh = t_h * ven / filas; caja(bx, ly, px(3), t_h, E.panel);
+      caja(bx, ly + (t_h - bh) * scroll / (filas - ven), px(3), bh, E.tenue);
+    }
+    detalle(m, fin - dh2, W - 2 * m, dh2);
+    pantalla_ensena(v); return 1;
+  }
   int caben = lh / fila; if (caben < 1) caben = 1;
   if (sel < scroll) scroll = sel;
   if (sel >= scroll + caben) scroll = sel - caben + 1;
@@ -415,6 +473,7 @@ static int pinta(SDL_Window *v) {
     App *a = &E.apps[i]; int fy = ly + (i - scroll) * fila, f = i == sel;
     if (f) { caja(m - px(14), fy, lw, fila, E.panel); caja(m - px(14), fy, px(4), fila, foco_sis < 0 ? E.acento : E.tenue); }
     int mw = 0;
+    if (a->valor[0]) { mw = SDL_min(ancho(0, 18, a->valor), lw / 2) + px(16); escribe(0, 18, m - px(14) + lw - mw, fy + (fila - px(18)) / 2, E.acento, a->valor, lw / 2); }
     if (abierta(a)) {
       const char *e = !strcmp(a->estado, "pausa") ? "en pausa" : !strcmp(a->estado, "marcha") ? "de fondo" : "cerrando"; mw = ancho(0, 18, e) + px(16);
       escribe(0, 18, m - px(14) + lw - mw, fy + (fila - px(18)) / 2, E.acento, e, 0);
@@ -464,7 +523,7 @@ int main(int argc, char **argv) {
           case SDLK_TAB: case SDLK_t: cambia_modo(); break;
           case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (!e.key.repeat) abre(); break;
           case SDLK_DELETE: case SDLK_x: if (!e.key.repeat) cierra(); break;
-          case SDLK_ESCAPE: confirmando = -1; foco_sis = -1; break;
+          case SDLK_ESCAPE: if (es_ajuste()) manda("atras"); confirmando = -1; foco_sis = -1; break;
           case SDLK_HOME: foco_sis = -1; sel = 0; break;
           case SDLK_END: foco_sis = -1; sel = E.n ? E.n - 1 : 0; break;
         }
@@ -475,7 +534,7 @@ int main(int argc, char **argv) {
           case SDL_CONTROLLER_BUTTON_DPAD_UP: mueve(0, -1); break; case SDL_CONTROLLER_BUTTON_DPAD_DOWN: mueve(0, 1); break;
           case SDL_CONTROLLER_BUTTON_DPAD_LEFT: mueve(-1, 0); break; case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: mueve(1, 0); break;
           case SDL_CONTROLLER_BUTTON_A: abre(); break; case SDL_CONTROLLER_BUTTON_Y: cambia_modo(); break;
-          case SDL_CONTROLLER_BUTTON_X: cierra(); break; case SDL_CONTROLLER_BUTTON_B: confirmando = -1; foco_sis = -1; break;
+          case SDL_CONTROLLER_BUTTON_X: cierra(); break; case SDL_CONTROLLER_BUTTON_B: if (es_ajuste()) manda("atras"); confirmando = -1; foco_sis = -1; break;
         }
       } else if (e.type == SDL_CONTROLLERAXISMOTION && e.caxis.axis < 2) {
         static int fuera[2]; int a = e.caxis.axis, d = e.caxis.value > 18000 ? 1 : e.caxis.value < -18000 ? -1 : 0;

@@ -6,6 +6,7 @@
 #   suite-kiosko lista                proyectos disponibles
 #   suite-kiosko estado               qué hay abierto y cuánta memoria ocupa
 #   suite-kiosko recargar             vuelve a leer los ajustes y las fichas
+#   suite-kiosko ajustar CLAVE VALOR  cambia un ajuste (p. ej. titulo "Mi casa"); en pantalla, «Personalizar»
 #   suite-kiosko salir                cierra el kiosko
 #   suite-kiosko registro [ID]        mensajes del kiosko o de un proyecto
 #   sudo suite-kiosko arranque si|no  que la consola entre directamente en el kiosko
@@ -14,7 +15,7 @@ AQUI="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 PY="${SUITE_PYTHON:-/usr/bin/python3}"
 REG="${XDG_STATE_HOME:-$HOME/.local/state}/suite-kiosko"
 
-ayuda() { sed -n '2,12p' "$(readlink -f "$0")" | sed 's/^# \{0,1\}//'; }
+ayuda() { sed -n '2,13p' "$(readlink -f "$0")" | sed 's/^# \{0,1\}//'; }
 
 abrir_kiosko() {
   [[ $EUID -ne 0 || -n "${SUITE_KIOSKO_ROOT:-}" ]] || { echo "Ábrelo con tu usuario, no como root." >&2; exit 1; }
@@ -24,7 +25,9 @@ abrir_kiosko() {
     export XDG_RUNTIME_DIR="/run/user/$EUID"
     [[ -d $XDG_RUNTIME_DIR ]] || { echo "No hay sesión de usuario en $XDG_RUNTIME_DIR: entra por la consola, no con su." >&2; exit 1; }
   fi
+  local directo=0
   if [[ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}${WLR_BACKENDS:-}" ]]; then
+    directo=1
     # el controlador de la gráfica puede tardar unos segundos en aparecer tras arrancar
     for _ in $(seq 20); do compgen -G '/dev/dri/card*' >/dev/null && break; sleep 0.5; done
     compgen -G '/dev/dri/card*' >/dev/null \
@@ -38,13 +41,50 @@ abrir_kiosko() {
   [[ -S $XDG_RUNTIME_DIR/bus ]] && export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
   conf="$XDG_RUNTIME_DIR/suite-kiosko.sway"
   "$PY" "$AQUI/kiosko.py" _conf > "$conf" || exit 1
-  sway --unsupported-gpu -c "$conf" > "$REG/kiosko.log" 2>&1
-  r=$?
+  : > "$REG/kiosko.log"
+  abrir_sway; r=$?
+  if [[ $directo == 1 && $r -ne 0 && $SEGUNDOS -lt 30 ]]; then
+    # la gráfica o su controlador no van con el modo normal: se dibuja por software, que no depende de ella,
+    # y si tampoco, con lo mínimo que se le puede pedir y una gráfica cada vez (portátiles con dos)
+    local soft=(WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 LIBGL_ALWAYS_SOFTWARE=1) tarjeta
+    local basico=(WLR_DRM_NO_ATOMIC=1 WLR_DRM_NO_MODIFIERS=1)
+    echo "La gráfica no funciona en el modo normal; probando el modo compatible…" >&2
+    abrir_sway "${soft[@]}"; r=$?
+    for tarjeta in "" /dev/dri/card*; do
+      [[ $r -ne 0 && $SEGUNDOS -lt 30 ]] || break
+      abrir_sway "${soft[@]}" "${basico[@]}" ${tarjeta:+WLR_DRM_DEVICES="$tarjeta"}; r=$?
+    done
+  fi
   if [[ $r -ne 0 ]]; then
     echo "El kiosko se ha cerrado con un error ($r). Últimos mensajes:" >&2
     tail -n 8 "$REG/kiosko.log" >&2
   fi
   return $r
+}
+
+# abrir_sway [VARIABLE=VALOR…]: deja en SEGUNDOS lo que ha durado, para distinguir un modo que no va de un
+# kiosko que se cerró después de usarlo
+abrir_sway() {
+  local t=$SECONDS pid vigia r
+  echo "=== sway ${*:-(modo normal)}" >> "$REG/kiosko.log"
+  rm -f "$XDG_RUNTIME_DIR"/sway-ipc.*.sock
+  env "$@" sway --unsupported-gpu -c "$conf" >> "$REG/kiosko.log" 2>&1 &
+  pid=$!
+  # sway puede quedarse en marcha sin ninguna pantalla encendida: eso también es no funcionar
+  ( sleep 12
+    s="$(compgen -G "$XDG_RUNTIME_DIR/sway-ipc.*.$pid.sock" | head -1)"
+    [[ -n "$s" ]] && swaymsg -s "$s" -r -t get_outputs 2>/dev/null | grep -q '"active": true' && exit 0
+    echo "=== sin pantalla tras 12 s" >> "$REG/kiosko.log"
+    touch "$XDG_RUNTIME_DIR/suite-kiosko.sin-pantalla"
+    kill "$pid" 2>/dev/null; sleep 3; kill -9 "$pid" 2>/dev/null ) &
+  vigia=$!
+  wait "$pid"; r=$?
+  kill "$vigia" 2>/dev/null
+  SEGUNDOS=$((SECONDS - t))
+  if [[ -e "$XDG_RUNTIME_DIR/suite-kiosko.sin-pantalla" ]]; then
+    rm -f "$XDG_RUNTIME_DIR/suite-kiosko.sin-pantalla"; r=1
+  fi
+  return "$r"
 }
 
 arranque() {
@@ -61,7 +101,7 @@ case "${1:-abrir-kiosko}" in
   abrir-kiosko) abrir_kiosko ;;
   arranque) shift; arranque "$@" ;;
   registro) tail -n 60 "$REG/${2:-kiosko}.log" ;;
-  inicio|abrir|cerrar|lista|estado|recargar|salir) exec "$PY" "$AQUI/kiosko.py" "$@" ;;
+  inicio|abrir|cerrar|lista|ajustar|estado|recargar|salir) exec "$PY" "$AQUI/kiosko.py" "$@" ;;
   -h|--help|ayuda) ayuda ;;
   *) ayuda >&2; exit 2 ;;
 esac

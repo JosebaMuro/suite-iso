@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Se ejecuta DENTRO del chroot del sistema de la ISO live de Debian (live/filesystem.squashfs); lo
-# llama construir-iso.sh, con red. Deja un Debian en modo texto con:
+# Se ejecuta DENTRO del chroot del sistema de la ISO de Ubuntu Server (la capa de la suite); lo
+# llama construir-iso.sh, con red. Deja un Ubuntu en modo texto con:
 #   · firmware para casi cualquier tarjeta wifi, NetworkManager (nmtui) y los paquetes de los proyectos
 #   · los proyectos de la suite en /opt/suite, con sus órdenes en /usr/local/bin
 #   · las TUI de todos los proyectos y el menú «suite», que se abre al entrar en la consola
@@ -18,7 +18,7 @@
 #   /tmp/suite-iso/tui/ hud/ kiosko/ docs/ chroot/    lo de este repositorio
 #   /tmp/suite-iso/instalar-ubuntu.sh, suite-iso.conf
 set -euo pipefail
-export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 IN=/tmp/suite-iso
 SUITE=/opt/suite
 
@@ -26,36 +26,26 @@ paso() { echo -e "\e[1;36m  [chroot] $*\e[0m"; }
 falla() { echo "  [chroot] Error: $*" >&2; exit 1; }
 
 # ------------------------------------------------------------------ paquetes
-paso "Paquetes de Debian (firmware wifi, red, panel de la LAN y lo que necesitan los proyectos)"
+paso "Paquetes de Ubuntu (firmware wifi, red, panel de la LAN y lo que necesitan los proyectos)"
 # que apt no arranque servicios dentro del chroot
 printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
 chmod 755 /usr/sbin/policy-rc.d
-# repositorios con contrib, non-free y non-free-firmware (firmware y controladores)
-if [[ -f /etc/apt/sources.list.d/debian.sources ]]; then
-  sed -i -E 's/^Components:.*/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
-else
-  codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
-  cat > /etc/apt/sources.list <<SRC
-deb http://deb.debian.org/debian $codename main contrib non-free non-free-firmware
-deb http://deb.debian.org/debian $codename-updates main contrib non-free non-free-firmware
-deb http://security.debian.org/debian-security $codename-security main contrib non-free non-free-firmware
-SRC
-fi
+# el repositorio del CD solo existe cuando se instala desde él: se aparta mientras tanto
+[[ -f /etc/apt/sources.list.d/cdrom.sources ]] && mv /etc/apt/sources.list.d/cdrom.sources /root/cdrom.sources
+instalados() { dpkg-query -W -f '${db:Status-Abbrev}${Package}\n' | sed -n 's/^ii //p' | sort; }
 apt-get update -qq
 kver="$(ls /lib/modules | sort -V | tail -1)"
 paquetes=(
-  # wifi: firmware de casi todos los fabricantes, red y herramientas
-  firmware-linux firmware-linux-nonfree firmware-misc-nonfree firmware-iwlwifi firmware-realtek
-  firmware-atheros firmware-brcm80211 firmware-libertas firmware-mediatek firmware-ti-connectivity
-  firmware-zd1211 firmware-intel-misc firmware-ipw2x00 firmware-ath9k-htc firmware-carl9170 atmel-firmware
-  firmware-bnx2 firmware-bnx2x firmware-cavium firmware-qlogic firmware-netronome firmware-myricom
-  firmware-amd-graphics firmware-intel-graphics firmware-nvidia-graphics firmware-sof-signed bluez-firmware
-  wireless-regdb wpasupplicant iw wireless-tools rfkill network-manager usb-modeswitch modemmanager
+  # wifi: linux-firmware trae casi todos los fabricantes (Intel, Realtek, MediaTek, Atheros, Broadcom,
+  # Marvell, TI…); aparte van los que Ubuntu tiene en su propio paquete
+  linux-firmware firmware-ath9k-htc firmware-carl9170 atmel-firmware firmware-sof-signed bluez-firmware
+  wireless-regdb wpasupplicant iw rfkill network-manager usb-modeswitch modemmanager
   # consola y TUI
   locales console-setup kbd gpm whiptail dialog less nano htop
   python3 python3-venv python3-pip python3-textual python3-httpx python3-websockets python3-yaml
+  python3-pygame python3-numpy python3-pil
   poppler-utils xdg-user-dirs
-  curl wget jq unzip zip xz-utils pciutils usbutils sudo git ca-certificates openssl
+  curl wget jq unzip zip xz-utils pciutils usbutils sudo git ubuntu-drivers-common ca-certificates openssl
   # sonido (voces de Director, música, juegos) y multimedia (vídeos de los avatares)
   alsa-utils pipewire-audio wireplumber mpv ffmpeg
   # lo que necesitan las apps gráficas (Flutter, Tauri, pygame) aunque se vean por el panel
@@ -69,8 +59,9 @@ paquetes=(
   sway swaybg xwayland foot wvkbd brightnessctl python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
 )
 apt-get install -y -qq --no-install-recommends "${paquetes[@]}" >/dev/null
-# Broadcom BCM43xx (controlador wl): se compila para el núcleo de la ISO; si falla, se sigue sin él
-if apt-get install -y -qq --no-install-recommends "linux-headers-$kver" broadcom-sta-dkms >/dev/null 2>&1 \
+# Broadcom BCM43xx (controlador wl): se compila para el núcleo de la ISO (sus cabeceras ya vienen); si
+# falla, se sigue sin él
+if apt-get install -y -qq --no-install-recommends broadcom-sta-dkms >/dev/null 2>&1 \
     && ls /lib/modules/"$kver"/updates/dkms/wl.ko* >/dev/null 2>&1; then
   echo "  controlador Broadcom wl compilado para $kver"
   # wl y los controladores libres de Broadcom no conviven: wl solo para las tarjetas que no tienen otro
@@ -78,27 +69,37 @@ if apt-get install -y -qq --no-install-recommends "linux-headers-$kver" broadcom
 else
   echo "  aviso: no se pudo compilar broadcom-sta (se sigue sin el controlador wl)" >&2
   apt-get purge -y -qq broadcom-sta-dkms >/dev/null 2>&1 || true
+  apt-get autoremove -y -qq >/dev/null || true
 fi
-apt-get purge -y -qq "linux-headers-$kver" linux-headers-amd64 'linux-kbuild-*' 2>/dev/null >/dev/null || true
-apt-get autoremove -y -qq >/dev/null || true
+# la clave con la que dkms firma los módulos la crea cada equipo: no se reparte una en la ISO
+rm -rf /var/lib/shim-signed/mok /var/lib/dkms/mok.*
 # el sistema no arranca servicios gráficos ni nginx por su cuenta: los lleva el panel
 systemctl disable nginx.service >/dev/null 2>&1 || true
 rm -f /etc/nginx/sites-enabled/default
 
 paso "Idioma español"
-sed -i -E 's/^# *(es_ES.UTF-8 UTF-8)/\1/' /etc/locale.gen
-locale-gen >/dev/null
+locale-gen es_ES.UTF-8 >/dev/null
 update-locale LANG=es_ES.UTF-8 >/dev/null 2>&1 || true
 
 paso "Red: NetworkManager gestiona cable y wifi (nmtui)"
+# Ubuntu Server lleva la red con systemd-networkd; netplan se la pasa entera a NetworkManager, también
+# la que configure el instalador
+cat > /etc/netplan/00-suite.yaml <<'NP'
+# Suite: NetworkManager gestiona todas las redes (suite-wifi, nmtui)
+network:
+  version: 2
+  renderer: NetworkManager
+NP
+chmod 600 /etc/netplan/00-suite.yaml
+systemctl disable systemd-networkd.service systemd-networkd.socket systemd-networkd-wait-online.service \
+  >/dev/null 2>&1 || true
 mkdir -p /etc/NetworkManager/conf.d
 cat > /etc/NetworkManager/conf.d/10-suite.conf <<'NM'
-[ifupdown]
-managed=true
-
 [device]
 wifi.scan-rand-mac-address=no
 NM
+# por defecto Ubuntu Server deja el cable fuera de NetworkManager: un fichero vacío con este nombre lo anula
+: > /etc/NetworkManager/conf.d/10-globally-managed-devices.conf
 systemctl enable NetworkManager.service >/dev/null 2>&1 || true
 
 # ------------------------------------------------------------------ proyectos
@@ -158,7 +159,8 @@ fi
 if [[ -f $IN/proyectos/juegos.tar.gz ]]; then
   paso "Juegos Reunidos en $SUITE/juegos"
   instalar_bundle juegos "$IN/proyectos/juegos.tar.gz"
-  python3 -m venv "$SUITE/juegos/venv"
+  # pygame, numpy y Pillow son los de Ubuntu: pygame no publica paquetes para su versión de Python
+  python3 -m venv --system-site-packages "$SUITE/juegos/venv"
   "$SUITE/juegos/venv/bin/pip" install -q --disable-pip-version-check --no-warn-script-location "$SUITE/juegos"
   "$SUITE/juegos/venv/bin/python" -c 'import pygame, numpy, PIL, juegos_linux' >/dev/null
   find "$SUITE/juegos/venv" -name __pycache__ -prune -exec rm -rf {} +
@@ -194,6 +196,7 @@ if [[ -f $IN/proyectos/oficina.run ]]; then
 # (chat, terminal, bolsa, modelos, motores…). En la consola: oficina-tui.
 # Los datos y los modelos de cada usuario van en ~/.local/share/nexus-office.
 export NEXUS_DATA_DIR="${NEXUS_DATA_DIR:-$HOME/.local/share/nexus-office}"
+export PYTHONFAULTHANDLER=1   # si se cierra de golpe, el registro dice dónde
 cd /opt/suite/oficina || exit 1   # como su start.sh: el paquete nexus está en esa carpeta
 [ $# -eq 0 ] && set -- run
 exec ./venv/bin/python3 -m nexus "$@"
@@ -350,11 +353,11 @@ printf '[Service]\nRestart=on-failure\nRestartSec=3\n' > /etc/systemd/system/ngi
 paso "Kiosko en $SUITE/kiosko"
 rm -rf "${SUITE:?}/kiosko"
 cp -r "$IN/kiosko" "$SUITE/kiosko"
-# el HUD se compila aquí, con las bibliotecas de este Debian; después se quita lo que solo hacía falta para eso
-antes="$(dpkg-query -W -f '${db:Status-Abbrev}${Package}\n' | sed -n 's/^ii //p' | sort)"
+# el HUD se compila aquí, con las bibliotecas de este Ubuntu; después se quita lo que solo hacía falta para eso
+antes="$(instalados)"
 apt-get install -y -qq --no-install-recommends gcc libc6-dev pkgconf libsdl2-dev libwayland-dev >/dev/null
 bash "$SUITE/kiosko/instalar.sh" --solo-compilar || falla "no se pudo compilar el HUD del kiosko"
-mapfile -t nuevos < <(comm -13 <(echo "$antes") <(dpkg-query -W -f '${db:Status-Abbrev}${Package}\n' | sed -n 's/^ii //p' | sort))
+mapfile -t nuevos < <(comm -13 <(echo "$antes") <(instalados))
 if [[ ${#nuevos[@]} -gt 0 ]]; then
   apt-mark auto "${nuevos[@]}" >/dev/null
   apt-get autoremove -y -qq --purge >/dev/null
@@ -365,6 +368,8 @@ for t in sway foot Xwayland; do command -v "$t" >/dev/null || falla "falta $t pa
 /usr/bin/python3 -c 'import gi; gi.require_version("WebKit2", "4.1"); from gi.repository import WebKit2' \
   || falla "la ventana web del kiosko no carga"
 /usr/local/bin/suite-kiosko lista
+# la interfaz gráfica es lo que se abre al entrar, en live y en el sistema instalado
+touch /etc/suite/kiosko-al-arrancar
 
 paso "Documentación en $SUITE/docs"
 rm -rf "${SUITE:?}/docs"
@@ -374,7 +379,7 @@ paso "Consola: el menú de la suite se abre al entrar en tty1"
 install -m 0644 "$IN/chroot/suite-menu.sh" /etc/profile.d/zz-suite-menu.sh
 cat > /etc/motd <<'MOTD'
 
-  Suite · Debian en modo texto
+  Suite · Ubuntu en modo texto
   ─────────────────────────────
   suite            menú con las TUI de todos los proyectos, la red y el panel
   suite-wifi       conectarse a una wifi (o nmtui)
@@ -398,5 +403,8 @@ ln -sf /etc/systemd/system/suite-primer-arranque.service \
 
 paso "Limpieza"
 apt-get clean
+[[ -f /root/cdrom.sources ]] && mv /root/cdrom.sources /etc/apt/sources.list.d/cdrom.sources
+# el initrd lo genera el instalador en cada equipo; el de la sesión live es el de la ISO
+rm -f /boot/initrd.img-*
 rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /root/.cache /tmp/suite-iso/nexus-datos
 rm -f /usr/sbin/policy-rc.d

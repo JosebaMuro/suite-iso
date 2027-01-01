@@ -2,7 +2,7 @@
 # Menú de la suite en la consola: las TUI de todos los proyectos, la red (wifi), el panel de la red
 # local (HUD) con las GUI y la documentación. Se abre solo al entrar en tty1.
 export LANG="${LANG:-es_ES.UTF-8}"
-T="Suite · Debian en modo texto"
+T="Suite · Ubuntu en modo texto"
 
 ips() { hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.' | head -3 | tr '\n' ' '; }
 hay() { command -v "$1" >/dev/null 2>&1; }

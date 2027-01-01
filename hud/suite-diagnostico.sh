@@ -28,6 +28,7 @@ for n in $(seq 900); do
   runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$u")" suite-kiosko estado
   ps -o rss=,comm= -C sway,Xwayland,suite-kiosko-hu,suite-kiosko-hud; pgrep -af 'kiosko.py _sesion' | head -1
   free -m | sed -n 2p
+  dmesg | grep -aiE 'invalid opcode|segfault|killed process' | tail -5
   for f in "$h"/.local/state/suite-kiosko/*.log; do echo "--- $f"; tail -n 12 "$f"; done
   } >/dev/ttyS0 2>&1
 done

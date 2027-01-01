@@ -2,7 +2,7 @@
 # Instala el kiosko en un Linux que ya tienes (en la ISO de la suite ya viene puesto).
 #   sudo kiosko/instalar.sh            instala los paquetes, compila el HUD y crea los accesos
 #   sudo kiosko/instalar.sh --quitar   lo quita (deja tus ajustes en /etc/suite)
-# Debian 13, Ubuntu 24.04, Pop!_OS, Mint, Fedora y Arch. Después se abre con «suite-kiosko» o
+# Debian 13, Ubuntu 24.04 o posterior, Pop!_OS, Mint, Fedora y Arch. Después se abre con «suite-kiosko» o
 # eligiendo «Kiosko de la suite» en la pantalla de inicio de sesión.
 # Internas: --solo-compilar, --sin-compilar, --sin-paquetes
 set -euo pipefail

@@ -5,11 +5,11 @@ escritorio: un compositor pequeño (sway), el HUD para elegir proyecto y el proy
 
 ## Abrirlo
 
-- **En la ISO**: la segunda entrada del arranque, «Suite · Debian live (kiosko gráfico)», o el primer punto del
-  menú de la suite.
+- **En la ISO** se abre solo: es la primera entrada del arranque. En el sistema instalado se abre al entrar con tu
+  usuario. Al salir de él queda el menú de la suite, y desde ahí se vuelve con su primer punto.
 - **Desde la consola**: `suite-kiosko`. Si ya estás en un escritorio, se abre dentro de una ventana, útil para
   probarlo.
-- **Siempre al entrar en la consola**: `sudo suite-kiosko arranque si` (y `no` para volver al menú).
+- **Para que no se abra solo**: `sudo suite-kiosko arranque no` (y `si` para volver a lo de antes).
 
 ## Manejarlo
 
@@ -43,13 +43,31 @@ quieres, pon `al_volver = seguir`.
 El panel de la red local sigue funcionando. Si una app gráfica estaba abierta en el panel, al abrirla en el kiosko
 se cierra allí, porque las dos usarían los mismos datos.
 
+## Personalizar el HUD
+
+En el propio kiosko, **Personalizar** (abajo a la izquierda). Con arriba y abajo se elige qué cambiar, con izquierda y
+derecha se cambia, y se ve al momento. Escape o «Listo» para terminar; «Quitar los cambios» lo deja como venía.
+
+- **Distribución**: lista o mosaico.
+- **Tema** (ámbar, océano, bosque, violeta, rojo, claro o alto contraste), **color de acento** y **tamaño**.
+- **Reloj** y **medidor del equipo**, a la vista o no.
+- **Al encender**: el HUD o directamente un proyecto.
+- **Al volver de un proyecto**, **un proyecto cada vez**, **escala** y **giro** de la pantalla.
+- **Cada proyecto**: su puesto en la lista, y si se ve o se oculta.
+
+Se guarda en `~/.config/suite-kiosko/hud.conf`. En la sesión live se pierde al apagar, como todo lo demás. Desde una
+terminal se hace lo mismo con `suite-kiosko ajustar CLAVE VALOR`, también el título:
+`suite-kiosko ajustar titulo "Mi casa"`.
+
 ## Ajustes
 
-En `/etc/suite/kiosko.conf` (para todos) o `~/.config/suite-kiosko/kiosko.conf` (los tuyos, que mandan). Después:
-`suite-kiosko recargar`.
+En `/etc/suite/kiosko.conf` (para todos) o `~/.config/suite-kiosko/kiosko.conf` (los tuyos, que mandan). Lo que se
+cambia en «Personalizar» va por encima de los dos. Después: `suite-kiosko recargar`.
 
 | Ajuste | Qué hace |
 | --- | --- |
+| `titulo` | El nombre de arriba a la izquierda |
+| `diseno`, `paleta`, `acento`, `reloj`, `medidor` | Lo mismo que en «Personalizar»: `lista` o `mosaico`; `ambar`, `oceano`, `bosque`, `violeta`, `rojo`, `claro` o `contraste`; un color como `5aa2ff`; `si` o `no` |
 | `al_volver` | `pausar`, `seguir` o `cerrar` el proyecto al volver al HUD |
 | `una_a_la_vez` | `si`: al abrir uno se cierran los demás |
 | `navegador` | `auto` (WebKitGTK), `chromium`, `firefox`… |
@@ -90,7 +108,7 @@ El kiosko ya trae fichas de Prueba, Diálogo, Johnny 5, Científico y Artista, q
 
 ## En otro Linux
 
-`sudo kiosko/instalar.sh` lo instala en Debian 13, Ubuntu 24.04, Pop!_OS, Fedora o Arch, y añade «Kiosko de la
+`sudo kiosko/instalar.sh` lo instala en Debian 13, Ubuntu 24.04 o posterior, Pop!_OS, Fedora o Arch, y añade «Kiosko de la
 suite» a la pantalla de inicio de sesión. En Bazzite indica antes los paquetes que hay que añadir con
 `rpm-ostree`. `--quitar` lo desinstala.
 
@@ -99,4 +117,7 @@ suite» a la pantalla de inicio de sesión. En Bazzite indica antes los paquetes
 - `suite-kiosko registro` enseña los mensajes del kiosko, y `suite-kiosko registro herrero` los de un proyecto.
 - `suite-kiosko estado` dice qué hay abierto y cuánta memoria ocupa. `suite-kiosko abrir ID`, `cerrar ID` e
   `inicio` lo manejan por SSH, con el mismo usuario.
-- Sin gráfica compatible, el arranque del kiosko avisa y sigue el menú de texto.
+- Si la gráfica no funciona en el modo normal, el kiosko lo nota y prueba solo otros dos modos que dibujan sin ella.
+- Si aun así la pantalla se queda en negro al arrancar la ISO, elige **Suite - Ubuntu live (grafico, modo compatible)**:
+  no carga el controlador de la gráfica y usa la imagen que deja preparada el propio equipo. Las apps van más lentas.
+- Si nada de eso va, el kiosko avisa en la consola y sigue el menú de texto.

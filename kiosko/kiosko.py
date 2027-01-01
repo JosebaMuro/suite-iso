@@ -38,7 +38,8 @@ CASA = Path.home()
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/suite-kiosko-{os.getuid()}")
 ESTADO = Path(os.environ.get("XDG_STATE_HOME") or CASA / ".local/state") / "suite-kiosko"
 PROPIO = Path(os.environ.get("XDG_CONFIG_HOME") or CASA / ".config") / "suite-kiosko"
-CONFS = [Path("/etc/suite/kiosko.conf"), PROPIO / "kiosko.conf"]
+HUD_CONF = PROPIO / "hud.conf"    # lo que se cambia en «Personalizar»; manda sobre los otros dos
+CONFS = [Path("/etc/suite/kiosko.conf"), PROPIO / "kiosko.conf", HUD_CONF]
 CATALOGOS = [AQUI.parent / "hud/apps.json"]
 FICHAS = [AQUI / "apps.d", Path("/etc/suite/kiosko.d"), PROPIO / "apps.d"]
 ORDENES = RUN / "suite-kiosko.sock"
@@ -51,6 +52,35 @@ DEFECTO = {
     "titulo": "Suite", "al_volver": "pausar", "una_a_la_vez": "no", "navegador": "auto", "app_inicial": "",
     "apps_del_sistema": "no", "ocultar": "", "orden": "", "letra": "1", "escala": "1", "rotar": "0",
     "teclado": "", "espera": "240", "terminal_letra": "16",
+    "diseno": "lista", "reloj": "si", "medidor": "si", "paleta": "ambar", "acento": "",
+}
+# fondo, panel, linea, texto, tenue, acento, aviso
+PALETAS = {
+    "ambar": ("Ámbar", "0e121b 161c29 2b364b e7ebf3 97a3b9 e8a33d f07f6c"),
+    "oceano": ("Océano", "07161f 0e2430 1f4152 e3f1f6 8fb0be 35b8d6 ff9270"),
+    "bosque": ("Bosque", "0d1611 15231b 2a4234 e6f0e9 96b0a0 6fca7e f2a65a"),
+    "violeta": ("Violeta", "140f1f 1f1830 3a2f57 eeeaf7 a89fc4 b08cff ff8fa3"),
+    "rojo": ("Rojo", "170c0d 251416 472a2d f6e9e9 bd9c9d ff5d5d ffc35a"),
+    "claro": ("Claro", "f3f1ec e3dfd6 c2bcae 22262e 5f6672 b3560b b3261e"),
+    "contraste": ("Alto contraste", "000000 1a1a1a 6b6b6b ffffff d6d6d6 ffe600 ff8a8a"),
+}
+ACENTOS = {"": "El del tema", "e8a33d": "Ámbar", "ff7a45": "Naranja", "ff5d73": "Rojo", "ff8ad1": "Rosa", "b08cff": "Violeta",
+           "5aa2ff": "Azul", "35d0d6": "Turquesa", "6fca7e": "Verde", "f2f2f2": "Blanco"}
+SI_NO = {"si": "Sí", "no": "No"}
+# clave: (nombre, qué hace, valores posibles). Lo que sale en «Personalizar», en este orden
+AJUSTES = {
+    "diseno": ("Distribución", "Cómo se colocan los proyectos en la pantalla.", {"lista": "Lista", "mosaico": "Mosaico"}),
+    "paleta": ("Tema", "Los colores de toda la pantalla.", {k: v[0] for k, v in PALETAS.items()}),
+    "acento": ("Color de acento", "El color de lo elegido, el título y los botones.", ACENTOS),
+    "letra": ("Tamaño", "El de la letra y todo lo demás del HUD.", {x: f"{round(float(x) * 100)} %" for x in ("0.8", "0.9", "1", "1.1", "1.2", "1.35", "1.5")}),
+    "reloj": ("Reloj", "La hora, arriba a la derecha.", SI_NO),
+    "medidor": ("Medidor del equipo", "Memoria, procesador, temperatura y batería, abajo del todo.", SI_NO),
+    "app_inicial": ("Al encender", "Lo que se abre al entrar en el kiosko.", {}),
+    "al_volver": ("Al volver de un proyecto", "Qué pasa con el proyecto cuando vuelves aquí con Super+Escape.",
+                  {"pausar": "Queda en pausa", "seguir": "Sigue de fondo", "cerrar": "Se cierra"}),
+    "una_a_la_vez": ("Un proyecto cada vez", "Al abrir uno se cierran los demás. Ahorra memoria.", SI_NO),
+    "escala": ("Escala de la pantalla", "Agranda también los proyectos. Útil en pantallas 4K.", {x: f"{round(float(x) * 100)} %" for x in ("1", "1.25", "1.5", "1.75", "2")}),
+    "rotar": ("Giro de la pantalla", "Para pantallas puestas en vertical o del revés.", {"0": "Sin girar", "90": "90°", "180": "180°", "270": "270°"}),
 }
 
 
@@ -73,7 +103,13 @@ class Conf:
         self.v = dict(DEFECTO)
         if c.has_section("kiosko"):
             self.v.update({k: v.strip() for k, v in c.items("kiosko")})
-        self.tema = dict(c.items("tema")) if c.has_section("tema") else {}
+        # los colores son los de la paleta, encima los de [tema] y encima el acento elegido en «Personalizar»
+        nombres = ("fondo", "panel", "linea", "texto", "tenue", "acento", "aviso")
+        self.tema = dict(zip(nombres, PALETAS.get(self.v["paleta"], PALETAS["ambar"])[1].split()))
+        if c.has_section("tema"):
+            self.tema.update(c.items("tema"))
+        if re.fullmatch(r"#?[0-9a-fA-F]{6}", self.v["acento"]):
+            self.tema["acento"] = self.v["acento"]
 
     def __getitem__(self, k: str) -> str:
         return self.v[k]
@@ -84,6 +120,27 @@ class Conf:
         except ValueError:
             aviso(f"{k}={self.v[k]} no es un número")
             return float(DEFECTO[k])
+
+
+def ajustar(cambios: dict[str, str] | None) -> None:
+    """Guarda ajustes en hud.conf; None los quita todos y vuelven los de kiosko.conf."""
+    if cambios is None:
+        HUD_CONF.unlink(missing_ok=True)
+        return
+    c = configparser.ConfigParser(interpolation=None)
+    try:
+        c.read(HUD_CONF, encoding="utf-8")
+    except configparser.Error:
+        c.clear()
+    if not c.has_section("kiosko"):
+        c.add_section("kiosko")
+    c["kiosko"].update(cambios)
+    PROPIO.mkdir(parents=True, exist_ok=True)
+    nuevo = HUD_CONF.with_suffix(".tmp")
+    with open(nuevo, "w", encoding="utf-8") as f:
+        f.write("# Lo escribe «Personalizar» en el kiosko. Borra una línea para que vuelva a mandar kiosko.conf\n")
+        c.write(f)
+    nuevo.replace(HUD_CONF)
 
 
 # ------------------------------------------------------------------ catálogo
@@ -153,7 +210,7 @@ def del_sistema() -> list[dict]:
     return sorted(vistos.values(), key=lambda a: a["nombre"].lower())
 
 
-def catalogo(conf: Conf) -> list[dict]:
+def catalogo(conf: Conf, ocultas: bool = False) -> list[dict]:
     fuentes = [f for f in CATALOGOS if f.exists()]
     for d in FICHAS:
         fuentes += sorted(d.glob("*.json"))
@@ -172,7 +229,7 @@ def catalogo(conf: Conf) -> list[dict]:
     if si(conf["apps_del_sistema"]):
         for a in del_sistema():
             todas.setdefault(a["id"], a)
-    fuera = set(conf["ocultar"].replace(",", " ").split())
+    fuera = set() if ocultas else set(conf["ocultar"].replace(",", " ").split())
     apps = [v for a in todas.values() if a["id"] not in fuera and not a.get("oculta") and (v := valida(a))]
     primero = conf["orden"].replace(",", " ").split()
     return sorted(apps, key=lambda a: primero.index(a["id"]) if a["id"] in primero else len(primero))
@@ -475,6 +532,7 @@ class Kiosko:
         self.abriendo = ""         # id de la app que se está abriendo
         self.ultima = ""
         self.msg = ""
+        self.personalizando = False
         self.caidas: list[float] = []
         self.tareas: queue.Queue = queue.Queue()
         self.aviso_r, self.aviso_w = os.pipe()
@@ -516,7 +574,9 @@ class Kiosko:
 
     # --- HUD
     def sistema(self) -> list[tuple[str, str, int]]:
-        s = []
+        if self.personalizando:
+            return [("listo", "Listo", 0), ("restablecer", "Quitar los cambios", 1)]
+        s = [("personalizar", "Personalizar", 0)]
         if shutil.which("suite-wifi") or shutil.which("nmtui"):
             s.append(("wifi", "Red y wifi", 0))
         s.append(("terminal", "Terminal", 0))
@@ -529,10 +589,15 @@ class Kiosko:
             return
         def limpio(x) -> str:
             return re.sub(r"[\t\r\n]+", " ", str(x))
-        en_panel = {a["id"]: a["estado"] for a in panel("/api/apps", espera=1) or []}
         li = [["titulo", self.conf["titulo"]], ["letra", self.conf["letra"].replace(",", ".")]]
         li += [["tema", k, v.lstrip("#")] for k, v in self.conf.tema.items()]
-        for a in self.catalogo:
+        if self.conf["diseno"] == "mosaico":
+            li.append(["ver", "mosaico"])
+        li += [["ver", "sin" + k] for k in ("reloj", "medidor") if not si(self.conf[k])]
+        if self.personalizando:
+            li += self.filas_ajustes()
+        en_panel = {} if self.personalizando else {a["id"]: a["estado"] for a in panel("/api/apps", espera=1) or []}
+        for a in [] if self.personalizando else self.catalogo:
             ab = self.apps.get(a["id"])
             estado = "parada"
             if ab and ab.pid:
@@ -610,8 +675,69 @@ class Kiosko:
                 self.memoria_modos[c[1]] = c[2]
                 self._guarda("modos.json", self.memoria_modos)
                 self.pinta()
+            elif c[0] == "aj":
+                self.cambia_ajuste(c[1], int(c[2]))
+            elif c[0] == "atras":
+                self.accion("listo")
             elif c[0] == "sis":
                 self.accion(c[1])
+
+    # --- personalizar
+    def valores(self, clave: str) -> dict[str, str]:
+        if clave == "app_inicial":
+            return {"": "Esta pantalla", **{a["id"]: a["nombre"] for a in self.catalogo}}
+        return AJUSTES[clave][2]
+
+    def filas_ajustes(self) -> list[list]:
+        li = []
+        for clave, (nombre, desc, _v) in AJUSTES.items():
+            v = self.valores(clave)
+            li.append(["aj", clave, nombre, desc, v.get(self.conf[clave], self.conf[clave]), "Anterior", "Siguiente", ""])
+        fuera = self.conf["ocultar"].replace(",", " ").split()
+        for n, a in enumerate(catalogo(self.conf, ocultas=True), 1):
+            no = a["id"] in fuera
+            li.append(["aj", "app:" + a["id"], a["nombre"], "Su sitio entre los proyectos, y si se ve o no.",
+                       "Oculto" if no else f"Puesto {n}", "Subir", "Bajar", "Mostrar" if no else "Ocultar"])
+        return li
+
+    def cambia_ajuste(self, clave: str, paso: int) -> None:
+        if clave.startswith("app:"):
+            id_ = clave[4:]
+            if paso:
+                ids = [a["id"] for a in catalogo(self.conf, ocultas=True)]
+                if id_ not in ids:
+                    return
+                i = ids.index(id_)
+                j = max(0, min(len(ids) - 1, i + paso))
+                ids.insert(j, ids.pop(i))
+                cambio = {"orden": " ".join(ids)}
+            else:
+                fuera = self.conf["ocultar"].replace(",", " ").split()
+                fuera = [x for x in fuera if x != id_] if id_ in fuera else [*fuera, id_]
+                cambio = {"ocultar": " ".join(fuera)}
+        elif clave in AJUSTES:
+            v = list(self.valores(clave))
+            ahora = self.conf[clave]
+            i = v.index(ahora) if ahora in v else -1 if paso >= 0 else 0
+            cambio = {clave: v[(i + (paso or 1)) % len(v)]}
+        else:
+            return
+        self.guarda_ajustes(cambio)
+
+    def guarda_ajustes(self, cambio: dict[str, str] | None) -> None:
+        try:
+            ajustar(cambio)
+        except OSError as e:
+            self.msg = f"No se ha podido guardar: {e.strerror}"
+        self.recarga()
+
+    def recarga(self) -> None:
+        antes, self.conf = self.conf, Conf()
+        self.catalogo = catalogo(self.conf)
+        if any(antes[k] != self.conf[k] for k in ("escala", "rotar")) or antes.tema.get("fondo") != self.conf.tema.get("fondo"):
+            for li in pantalla_sway(self.conf):
+                self.sway.orden(li)
+        self.pinta()
 
     # --- fichas
     def ficha(self, id_: str) -> dict:
@@ -639,6 +765,7 @@ class Kiosko:
             return self.pinta()
         if self.abriendo or id_ == self.visible:
             return
+        self.personalizando = False
         if self.visible:                             # pedido con otra en pantalla (por SSH): esa queda como al volver
             self.vuelve()
         if id_ in self.apps:
@@ -781,6 +908,8 @@ class Kiosko:
     def vuelve(self) -> None:
         """Vuelve al HUD; la app en pantalla queda en pausa, de fondo o cerrada, según los ajustes."""
         if not self.visible:
+            if self.personalizando:
+                self.accion("listo")
             if self.abriendo:                       # cancelar la que se está abriendo
                 self.cierra(self.abriendo)
             return
@@ -874,7 +1003,12 @@ class Kiosko:
 
     # --- sistema
     def accion(self, que: str) -> None:
-        if que in ("wifi", "terminal"):
+        if que in ("personalizar", "listo"):
+            self.personalizando = que == "personalizar"
+            self.pinta()
+        elif que == "restablecer":
+            self.guarda_ajustes(None)
+        elif que in ("wifi", "terminal"):
             self.abre(que)
         elif que == "teclado":
             if subprocess.run(["pkill", "-x", "-u", str(os.getuid()), "wvkbd-mobintl"], capture_output=True).returncode:
@@ -899,9 +1033,7 @@ class Kiosko:
             elif p[:1] == ["salir"]:
                 self.accion("salir")
             elif p[:1] == ["recargar"]:
-                self.conf = Conf()
-                self.catalogo = catalogo(self.conf)
-                self.pinta()
+                self.recarga()
             est = {"visible": self.visible or "hud", "abriendo": self.abriendo, "hud": bool(self.hud), "msg": self.msg,
                    "abiertas": {a.id: {"modo": a.modo, "pausada": a.pausada, "ram_mb": a.mide() if a.pid else 0, "pid": a.pid}
                                 for a in self.apps.values()}}
@@ -1006,6 +1138,12 @@ class Kiosko:
 
 
 # ------------------------------------------------------------------ órdenes
+def pantalla_sway(conf: Conf) -> list[str]:
+    return [f"output * scale {max(.5, min(4, conf.numero('escala')))}",
+            f"output * transform {int(conf.numero('rotar')) if conf['rotar'] in ('90', '180', '270') else 'normal'}",
+            f"output * bg #{conf.tema.get('fondo', '0e121b').lstrip('#')} solid_color"]
+
+
 def conf_sway() -> str:
     conf = Conf()
     teclado = conf["teclado"]
@@ -1020,9 +1158,7 @@ def conf_sway() -> str:
         "# Lo genera suite-kiosko en cada arranque; los cambios van en /etc/suite/kiosko.conf",
         "default_border none", "default_floating_border normal", "hide_edge_borders both", "gaps inner 0",
         "focus_follows_mouse no", "mouse_warping none", "focus_on_window_activation none", "xwayland enable",
-        f"output * scale {max(.5, min(4, conf.numero('escala')))}",
-        f"output * transform {int(conf.numero('rotar')) if conf['rotar'] in ('90', '180', '270') else 'normal'}",
-        f"output * bg #{conf.tema.get('fondo', '0e121b').lstrip('#')} solid_color",
+        *pantalla_sway(conf),
         "seat * hide_cursor 4000",
         f'assign [app_id="^suite-hud$"] workspace {HUD_WS}',
         "input type:touchpad tap enabled", "input type:touchpad natural_scroll enabled",
@@ -1074,6 +1210,13 @@ def main() -> int:
     elif op == "lista":
         for a in catalogo(Conf()):
             print(f"{a['id']:<16} {a['nombre']:<24} {' '.join(a['modos'])}")
+    elif op == "ajustar":
+        if len(sys.argv) != 4 or sys.argv[2] not in DEFECTO:
+            print("uso: suite-kiosko ajustar CLAVE VALOR\nclaves:", ", ".join(DEFECTO), file=sys.stderr)
+            return 2
+        ajustar({sys.argv[2]: " ".join(sys.argv[3].split())})
+        if ORDENES.exists():
+            subprocess.run([sys.executable, __file__, "recargar"], capture_output=True)
     elif op in ("inicio", "abrir", "cerrar", "salir", "recargar", "estado"):
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
