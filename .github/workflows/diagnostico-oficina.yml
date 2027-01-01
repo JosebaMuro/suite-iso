@@ -1,0 +1,52 @@
+name: Diagnóstico de Oficina en la ISO (temporal)
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [.github/workflows/diagnostico-oficina.yml]
+permissions:
+  contents: read
+jobs:
+  ver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - name: ISO reducida con sonda
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          sudo apt-get update -qq; sudo apt-get install -y -qq xorriso squashfs-tools unzip python3-pip cmake ninja-build g++ qemu-system-x86 >/dev/null
+          sudo chmod 666 /dev/kvm; sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc; df -h / | tail -1
+          cat > hud/suite-diagnostico.sh <<'F'
+          #!/bin/bash
+          exec > /tmp/sonda 2>&1
+          u="$(getent passwd | awk -F: '$3>=1000 && $3<60000 && $7 !~ /(nologin|false)$/ {print $1; exit}')"
+          echo "@@ inicio $(uname -r) usuario $u"; grep -m1 'model name' /proc/cpuinfo; cat /etc/ld.so.preload; free -m | sed -n 2p; ulimit -a | grep -E 'stack|lock|virtual'
+          cd /opt/suite/oficina; P=./venv/bin/python3
+          n() { echo "@@ $1"; shift; timeout 60 "$@" -X faulthandler -c 'import time;t=time.time();import numpy;print("numpy bien",time.time()-t)' 2>&1 | head -12; echo "salida ${PIPESTATUS[0]}"; }
+          n root $P
+          n limpio env -i $P
+          n usuario setpriv --reuid=$u --regid=$u --init-groups -- env -i HOME=/home/$u PATH=/usr/bin:/bin $P
+          n un-hilo env OPENBLAS_NUM_THREADS=1 $P
+          n haswell env OPENBLAS_CORETYPE=Haswell $P
+          n sin-avx512-numpy env NPY_DISABLE_CPU_FEATURES="AVX512F AVX512CD AVX512_SKX AVX512_CLX AVX512_CNL AVX512_ICL AVX512_SPR" $P
+          echo "@@ solo openblas"; $P -X faulthandler -c 'import ctypes,glob;ctypes.CDLL(glob.glob("venv/lib/python3.11/site-packages/numpy.libs/libscipy_openblas64*")[0]);print("bien")' 2>&1 | head -5
+          echo "@@ md5"; find venv -name '*.so*' -type f | sort | xargs md5sum | md5sum
+          cp -a venv/lib/python3.11/site-packages/numpy* /tmp/ ; echo "@@ numpy copiado a /tmp"; PYTHONPATH=/tmp $P -X faulthandler -c 'import numpy;print("bien",numpy.__file__)' 2>&1 | head -5
+          echo "@@ servicio"; systemctl start suite-app@oficina; sleep 45; journalctl -u suite-app@oficina --no-pager | grep -vE 'File "<frozen' | tail -25
+          echo "@@ nucleo"; dmesg | grep -iE 'trap|invalid|segfault|amx|xstate features' | tail
+          echo "@@ gdb"; for i in $(seq 20); do apt-get update >/dev/null 2>&1 && break; sleep 3; done; apt-get install -y gdb >/dev/null 2>&1
+          timeout 200 gdb -q -batch -ex run -ex 'x/6i $pc' -ex 'info symbol $pc' -ex bt -ex 'info registers' -ex 'info sharedlibrary' --args $P -c 'import numpy' 2>&1 | tail -90
+          echo "@@ fin"; cat /tmp/sonda > /dev/ttyS0; sleep 3; poweroff -f
+          F
+          sudo --preserve-env=GH_TOKEN ./construir-iso.sh --rapido --sin-director --sin-infinito --sin-juegos --sin-langgraph --sin-programador --trabajo "$RUNNER_TEMP/w" --salida "$PWD/i.iso" > c.log 2>&1 || { tail -40 c.log; exit 1; }
+          xorriso -osirrox on -indev i.iso -extract /casper/vmlinuz k -extract /casper/initrd ird >/dev/null 2>&1
+          timeout 900 qemu-system-x86_64 -enable-kvm -cpu host -m 8192 -smp 4 -cdrom i.iso -kernel k -initrd ird -no-reboot \
+            -append "layerfs-path=ubuntu-server-minimal.ubuntu-server.suite.live.squashfs username=suite hostname=suite suite.texto suite.prueba console=tty0 console=ttyS0,115200" \
+            -nic user,model=virtio-net-pci -display none -serial file:serie.log || true
+          grep -aq '@@ inicio' serie.log && sed -n '/@@ inicio/,/@@ fin/p' serie.log || tail -40 serie.log
