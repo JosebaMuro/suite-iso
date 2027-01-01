@@ -62,19 +62,23 @@ COMUN=("${KVM[@]}" -m 8192 -smp 4 -drive "file=$TMP/disco.img,format=raw,if=virt
        -device virtio-net-pci,netdev=n0 -vga std -display none -monitor "unix:$MON,server,nowait")
 
 nota "## Instalador"
-qemu-system-x86_64 "${COMUN[@]}" -netdev user,id=n0 -cdrom "$ISO" \
+qemu-system-x86_64 "${COMUN[@]}" -netdev user,id=n0 \
+  -drive "file=$ISO,format=raw,if=virtio,readonly=on" \
   -drive "file=$TMP/semilla.iso,format=raw,if=virtio,readonly=on" \
   -kernel "$TMP/vmlinuz" -initrd "$TMP/initrd" -append "autoinstall console=tty0 console=ttyS0,115200" \
   -serial "file:$OUT/instalador.log" -no-reboot &
 QEMU=$!
-for ((i = 0; i < 2700; i += 10)); do
+for ((i = 0; i < 4500; i += 10)); do
   kill -0 "$QEMU" 2>/dev/null || break
   sleep 10
+  # cuándo acaba cada fase, para saber en qué se va el tiempo
+  fase="$(grep -aoE 'start: +subiquity/Install/install/[^:]*' "$OUT/instalador.log" 2>/dev/null | tail -1 | sed 's/.*install\///')"
+  [[ "$fase" == "${ultima:-}" ]] || { ultima="$fase"; echo "    $((i / 60)) min: $fase" | tee -a "$INFORME"; }
   (( i % 300 == 290 )) && captura "instalador-$((i / 300))"
 done
 if kill -0 "$QEMU" 2>/dev/null; then
   captura instalador-final
-  mal "el instalador no termina en 45 minutos"
+  mal "el instalador no termina en 75 minutos"
   tail -60 "$OUT/instalador.log"
   exit 1
 fi

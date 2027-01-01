@@ -196,6 +196,7 @@ if [[ -f $IN/proyectos/oficina.run ]]; then
 # (chat, terminal, bolsa, modelos, motores…). En la consola: oficina-tui.
 # Los datos y los modelos de cada usuario van en ~/.local/share/nexus-office.
 export NEXUS_DATA_DIR="${NEXUS_DATA_DIR:-$HOME/.local/share/nexus-office}"
+export PYTHONFAULTHANDLER=1   # si se cierra de golpe, el registro dice dónde
 cd /opt/suite/oficina || exit 1   # como su start.sh: el paquete nexus está en esa carpeta
 [ $# -eq 0 ] && set -- run
 exec ./venv/bin/python3 -m nexus "$@"

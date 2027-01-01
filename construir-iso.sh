@@ -46,7 +46,7 @@
 #   --sin-nvidia        el primer arranque no instala el controlador NVIDIA ni CUDA
 #   --sin-modelos       el primer arranque no descarga los modelos de IA de Herrero
 #   --trabajo CARPETA   carpeta de trabajo (necesita ≈30 GB libres; por defecto ./trabajo-iso)
-#   --rapido            squashfs con zstd en vez de xz: construye antes, ISO algo mayor
+#   --rapido            comprime menos: construye antes, ISO algo mayor
 #
 # Necesita Debian o Ubuntu x86-64 con conexión y: sudo apt install xorriso squashfs-tools curl
 #   y, para compilar el llama-server de Programador: cmake ninja-build g++ libvulkan-dev glslc spirv-headers
@@ -78,7 +78,9 @@ WITH_PROGRAMADOR=1
 WITH_NVIDIA=1
 WITH_MODELS=1
 WORK="$PWD/trabajo-iso"
-COMP=(-comp xz -Xbcj x86)
+# zstd y no xz: ocupa algo más, pero se lee varias veces más deprisa. Con xz, instalar en el disco
+# se pasaba 25 minutos descomprimiendo
+COMP=(-comp zstd -Xcompression-level 19 -b 256K)
 
 c_h=$'\e[1;36m'; c_ok=$'\e[1;32m'; c_err=$'\e[1;31m'; c_0=$'\e[0m'
 paso() { echo "${c_h}==> $*${c_0}"; }
@@ -110,7 +112,7 @@ while [[ $# -gt 0 ]]; do
     --sin-nvidia) WITH_NVIDIA=0 ;;
     --sin-modelos) WITH_MODELS=0 ;;
     --trabajo) WORK="${2:?falta la carpeta}"; shift ;;
-    --rapido) COMP=(-comp zstd -Xcompression-level 15) ;;
+    --rapido) COMP=(-comp zstd -Xcompression-level 9 -b 256K) ;;
     -h|--help|--ayuda) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fallo "opción desconocida: $1 (usa --ayuda)" ;;
   esac

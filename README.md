@@ -113,7 +113,7 @@ proyecto para Linux (Herrero, Director de rol, `infinito-linux-x64` de 9000 toke
 | `--programador-llama CARPETA` | usar un `llama-server` de Programador ya compilado (`installer/build_llama.sh`) |
 | `--sin-director`, `--sin-infinito`, `--sin-juegos`, `--sin-oficina`, `--sin-langgraph`, `--sin-programador` | sin ese proyecto |
 | `--sin-nvidia`, `--sin-modelos` | que el primer arranque no instale el controlador NVIDIA/CUDA o no descargue modelos |
-| `--rapido` | comprime con zstd: construye bastante antes, la ISO ocupa algo más |
+| `--rapido` | comprime menos: construye bastante antes, la ISO ocupa algo más |
 | `--salida`, `--trabajo` | dónde dejar la ISO y la carpeta de trabajo |
 
 Cómo funciona: la ISO de Ubuntu Server trae el sistema en capas squashfs (`casper/`) que se montan una sobre otra. El
