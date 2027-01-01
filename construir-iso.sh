@@ -473,7 +473,7 @@ def entrada(titulo, tecla, extra=""):
 # deja preparada el firmware (simpledrm), que funciona con cualquiera
 s = (s[:m.start()].replace("set timeout=30", "set timeout=8")
      + entrada("Suite - Ubuntu live (grafico)", "g", " suite.kiosko")
-     + entrada("Suite - Ubuntu live (grafico, modo compatible)", "c", " suite.kiosko nomodeset")
+     + entrada("Suite - Ubuntu live (grafico, modo compatible)", "m", " suite.kiosko nomodeset")
      + entrada("Suite - Ubuntu live (modo texto)", "t", " suite.texto")
      + 'menuentry "Instalar Ubuntu con la suite en el disco" --hotkey=i' + s[m.end():])
 f.write_text(s, encoding="utf-8")

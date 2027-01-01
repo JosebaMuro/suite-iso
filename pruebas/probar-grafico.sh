@@ -53,7 +53,7 @@ if [[ -n "$OVMF" ]]; then
   UEFI=(-machine q35 -drive "if=pflash,format=raw,readonly=on,file=$OVMF" -drive "if=pflash,format=raw,file=$TMP/vars.fd")
   cp "${OVMF/CODE/VARS}" "$TMP/vars.fd"
   arranque uefi "UEFI" "" "${UEFI[@]}"
-  arranque compatible "UEFI, modo compatible" c "${UEFI[@]}"
+  arranque compatible "UEFI, modo compatible" m "${UEFI[@]}"
 else
   nota "- ❌ falta ovmf: no se ha probado UEFI"; FALLOS=$((FALLOS + 1))
 fi
