@@ -8,52 +8,43 @@ permissions:
 jobs:
   ver:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
-      - name: Oficina dentro de Ubuntu 26.04 con KVM
+      - name: Oficina con el núcleo y el sistema de la ISO
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           grep -q 'Xeon' /proc/cpuinfo || { echo 'no es Intel'; exit 0; }
-          sudo apt-get update -qq; sudo apt-get install -y -qq qemu-system-x86 cloud-image-utils xorriso >/dev/null
-          sudo chmod 666 /dev/kvm; grep -m1 'model name' /proc/cpuinfo; uname -r
-          mkdir -p t/o; cd t
-          gh release download -R JosebaMuro/Nexus-AI -p '*linux-x86_64.run'
-          l=$(awk '/^__NEXUS_ARCHIVE__$/{print NR+1; exit}' *.run); tail -n +"$l" *.run | tar -xz -C o --strip-components=1
-          (cd o && bash ./install.sh --offline --skip-extras --modelos=no --no-clean </dev/null | tail -1)
-          # el venv lleva rutas absolutas: dentro se monta en la misma ruta
-          truncate -s 9G o.img; mkfs.ext4 -q -d o o.img
-          b=https://cloud-images.ubuntu.com/releases/26.04/release
-          img=$(curl -fsSL $b/ | grep -oE 'ubuntu-26.04[^"]*amd64.img' | head -1); echo "$img"; curl -fsSLo c.img "$b/$img"
-          qemu-img resize -q c.img 10G
-          cat > ud <<F
-          #cloud-config
-          runcmd:
-            - [bash, -c, "mkdir -p $PWD/o && mount /dev/vdb $PWD/o && cd $PWD/o && systemctl mask --now serial-getty@ttyS0; bash /root/d.sh > /root/sal 2>&1; cat /root/sal > /dev/ttyS0; sleep 5; poweroff"]
-          write_files:
-            - path: /root/d.sh
-              content: |
-                echo "@@ \$(uname -r)"; grep -m1 'model name' /proc/cpuinfo; grep -m1 flags /proc/cpuinfo | tr ' ' '\n' | grep -E 'avx|amx|apx|gfni|vaes' | paste -sd' '
-                export HOME=/root NEXUS_DATA_DIR=/tmp/d
-                prueba() { echo "@@ \$1"; shift; timeout 60 env "\$@" ./venv/bin/python3 -X faulthandler -m nexus run --no-browser > /tmp/l 2>&1; echo "salida \$?"; grep -aE -A14 'Fatal|Illegal' /tmp/l; }
-                ./venv/bin/python3 -X faulthandler -c "import ctypes,glob,numpy; l=ctypes.CDLL(glob.glob('venv/lib/python3.11/site-packages/numpy.libs/libscipy_openblas64*')[0]); f=l.scipy_openblas_get_corename64_; f.restype=ctypes.c_char_p; print('openblas', f())"
-                prueba normal A=1
-                useradd -m pepe; mkdir -p /tmp/p; chown pepe /tmp/p
-                echo "@@ como en la ISO"; (timeout 60 setpriv --reuid=pepe --regid=pepe --init-groups -- env -i HOME=/home/pepe USER=pepe LANG=es_ES.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin NEXUS_DATA_DIR=/tmp/p ./venv/bin/python3 -X faulthandler -m nexus run > /tmp/l 2>&1; echo "salida \$?"; grep -aE -A14 'Fatal|Illegal' /tmp/l)
-                prueba haswell OPENBLAS_CORETYPE=Haswell
-                prueba skylakex OPENBLAS_CORETYPE=SkylakeX
-                prueba numpy-sin-avx512 NPY_DISABLE_CPU_FEATURES="AVX512F AVX512CD AVX512_SKX AVX512_CLX AVX512_CNL AVX512_ICL AVX512_SPR"
-                dmesg | grep -aiE 'trap|x86/fpu|invalid op'
-                echo "@@ fin"
+          sudo apt-get update -qq; sudo apt-get install -y -qq qemu-system-x86 squashfs-tools xorriso >/dev/null
+          sudo chmod 666 /dev/kvm; grep -m1 'model name' /proc/cpuinfo
+          mkdir t; cd t
+          curl -fsSLo u.iso https://releases.ubuntu.com/26.04/ubuntu-26.04.1-live-server-amd64.iso &
+          gh release download -R JosebaMuro/Nexus-AI -p '*linux-x86_64.run'; wait
+          xorriso -osirrox on -indev u.iso -extract /casper/vmlinuz k -extract /casper/ubuntu-server-minimal.squashfs m.sqfs >/dev/null 2>&1; rm u.iso
+          sudo unsquashfs -q -n -d r m.sqfs >/dev/null; rm m.sqfs
+          o=r/opt/suite/oficina; sudo mkdir -p $o
+          l=$(awk '/^__NEXUS_ARCHIVE__$/{print NR+1; exit}' *.run); tail -n +"$l" *.run | sudo tar -xz -C $o --strip-components=1; rm *.run
+          sudo mount --bind /dev r/dev; sudo mount -t proc p r/proc
+          sudo chroot r /bin/bash -c 'cd /opt/suite/oficina && HOME=/root NEXUS_DATA_DIR=/tmp/x bash ./install.sh --offline --skip-extras --modelos=no --no-clean </dev/null | tail -1'
+          sudo umount r/dev r/proc
+          sudo tee r/d.sh >/dev/null <<'F'
+          #!/bin/bash
+          mount -t proc p /proc; mount -t sysfs s /sys; mount -t tmpfs t /tmp; ip link set lo up
+          export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root NEXUS_DATA_DIR=/tmp/d; cd /opt/suite/oficina
+          echo "@@ $(uname -r)"; grep -m1 'model name' /proc/cpuinfo
+          prueba() { echo "@@ $1"; shift; timeout 45 env "$@" ./venv/bin/python3 -X faulthandler -m nexus run --no-browser > /tmp/l 2>&1; echo "salida $?"; grep -aE -A25 'Fatal|Illegal' /tmp/l || tail -n 3 /tmp/l | cut -c1-200; }
+          prueba normal A=1
+          prueba haswell OPENBLAS_CORETYPE=Haswell
+          prueba numpy-sin-avx512 NPY_DISABLE_CPU_FEATURES="AVX512F AVX512CD AVX512_SKX AVX512_CLX AVX512_CNL AVX512_ICL AVX512_SPR"
+          prueba openssl OPENSSL_ia32cap=:~0x200000
+          dmesg | grep -aiE 'trap|invalid op|segfault|xstate features'
+          echo "@@ fin"; sleep 2; echo o > /proc/sysrq-trigger; sleep 9
           F
-          cloud-localds s.img ud
-          curl -fsSLo u.iso https://releases.ubuntu.com/26.04/ubuntu-26.04.1-live-server-amd64.iso
-          xorriso -osirrox on -indev u.iso -extract /casper/vmlinuz k >/dev/null 2>&1; rm u.iso; file k
-          timeout 1200 qemu-system-x86_64 -enable-kvm -cpu host -kernel k -append 'root=/dev/vda1 rw console=ttyS0' -m 8192 -smp 4 -display none -serial file:serie.log \
-            -drive file=c.img,if=virtio -drive file=o.img,if=virtio,format=raw -drive file=s.img,if=virtio,format=raw \
-            -nic user,model=virtio-net-pci || true
-          sed -n '/@@ /,/@@ fin/p' serie.log | head -200
+          sudo chmod 755 r/d.sh; truncate -s 12G r.img; sudo mkfs.ext4 -q -d r r.img
+          timeout 420 qemu-system-x86_64 -enable-kvm -cpu host -kernel k -append 'root=/dev/vda rw console=ttyS0 init=/d.sh' \
+            -m 8192 -smp 4 -display none -serial file:serie.log -drive file=r.img,if=virtio,format=raw -nic none || true
+          sed -n '/@@ /,/@@ fin/p' serie.log | head -200; echo ---; tail -5 serie.log
