@@ -188,6 +188,11 @@ map $http_upgrade $suite_conexion {{
     ''      close;
 }}
 
+map $upstream_http_content_security_policy $suite_csp {{
+    default $upstream_http_content_security_policy;
+    "~^(?<antes>.*)frame-ancestors 'none'(?<despues>.*)$" "$antes$despues";
+}}
+
 server {{
     listen 80 default_server;
     server_name _;
@@ -208,7 +213,12 @@ server {{
 """]
     for a in apps(todas=True):
         p = puerto_interno(a)
-        csp = "        proxy_hide_header Content-Security-Policy;\n" if a.get("quitar_csp") else ""
+        if a.get("en_marco"):
+            # sigue su política de seguridad, pero deja que el panel la muestre en una pestaña
+            csp = ("        proxy_hide_header Content-Security-Policy;\n"
+                   "        add_header Content-Security-Policy $suite_csp always;\n")
+        else:
+            csp = "        proxy_hide_header Content-Security-Policy;\n" if a.get("quitar_csp") else ""
         trozos.append(f"""# {a['nombre']} ({a['tipo']})
 server {{
     listen {a['puerto_lan']};

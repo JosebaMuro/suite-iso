@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Preparar el equipo
+Exec=/usr/local/bin/suite-preparar
+Icon=suite-preparar

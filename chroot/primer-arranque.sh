@@ -30,7 +30,7 @@ H="$(getent passwd "$U" | cut -d: -f6)"
 as_user() { sudo -u "$U" -H -- "$@"; }
 echo "usuario: $U ($H)"
 
-usermod -aG video,render,audio,netdev "$U" 2>/dev/null || true
+usermod -aG video,render,audio,netdev,dialout "$U" 2>/dev/null || true
 
 red=0
 for _ in $(seq 60); do

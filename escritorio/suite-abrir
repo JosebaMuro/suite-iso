@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Abre un proyecto de la suite en el escritorio: suite-abrir ID (lo usan sus accesos del menú).
+
+Las apps web usan el servidor del panel (suite-app@ID), que sigue en marcha al cerrar la ventana; las de
+escritorio se abren directamente. Los ids son los de /opt/suite/hud/apps.json.
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+PANEL = "http://127.0.0.1:8090"
+SUITE = Path("/opt/suite")
+
+
+def falla(texto: str) -> None:
+    print(texto, file=sys.stderr)
+    subprocess.run(["zenity", "--error", "--no-markup", "--width=420", "--text", texto], capture_output=True)
+    sys.exit(1)
+
+
+def panel(ruta: str, metodo: str = "GET"):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(PANEL + ruta, method=metodo), timeout=20) as r:
+            return json.load(r)
+    except (OSError, ValueError):
+        return None
+
+
+def escucha(puerto: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", puerto), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def main() -> None:
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    ficha = next((a for a in json.loads((SUITE / "hud/apps.json").read_text("utf-8"))["apps"] if a["id"] == sys.argv[1]), None)
+    if not ficha or not Path(ficha["requiere"]).exists():
+        falla(f"No hay ningún proyecto «{sys.argv[1]}» en este equipo.")
+    estado = next((a for a in panel("/api/apps") or [] if a["id"] == ficha["id"]), None)
+    nombre = ficha["nombre"]
+    if ficha["tipo"] == "x":
+        # si está abierta en el panel (noVNC) se cierra allí: las dos usarían los mismos datos
+        if estado and estado["estado"] != "parada":
+            panel(f"/api/apps/{ficha['id']}/parar", "POST")
+            time.sleep(1)
+        os.chdir(Path.home())
+        os.execvp(ficha["orden"][0], ficha["orden"])
+    if not estado:
+        falla("El panel de la suite no contesta. Prueba otra vez en unos segundos.")
+    puerto = ficha["puerto_local"]
+    if not escucha(puerto):
+        espera = subprocess.Popen(["zenity", "--progress", "--pulsate", "--no-cancel", "--auto-close", "--width=360",
+                                   f"--title={nombre}", f"--text=Abriendo {nombre}…"], stdin=subprocess.PIPE)
+        r = panel(f"/api/apps/{ficha['id']}/arrancar", "POST")
+        limite = time.monotonic() + 240
+        while r and r.get("ok") and not escucha(puerto) and time.monotonic() < limite:
+            time.sleep(.5)
+        espera.terminate()
+        if not escucha(puerto):
+            falla(f"{nombre} no ha podido arrancar. Su registro: suite-hud registro {ficha['id']}")
+    datos = Path.home() / ".local/share/suite-kiosko/web/webkit"   # los mismos que en el kiosko
+    os.execv("/usr/bin/python3", ["/usr/bin/python3", str(SUITE / "kiosko/navegador.py"),
+                                  f"http://127.0.0.1:{puerto}{estado['ruta']}", nombre, str(datos)])
+
+
+main()

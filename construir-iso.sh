@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ISO live de Ubuntu en modo texto (sin escritorio) con la suite ya instalada: Efesto (antes Herrero),
 # Director de rol (Rol-master), 9000 tokens (Infinito, con FreeLLMAPI y el editor de avatares), Juegos
-# Reunidos, Oficina (Agente IA / Nexus-Office), LangGraph Chat y Programador (CodeForge).
+# Reunidos, Oficina (Agente IA / Nexus-Office), LangGraph Chat, Programador (CodeForge) y los demás
+# proyectos de chroot/mas-proyectos.sh (Diálogo, Científico, Jarvis, Cerebro, Artista, Johnny 5…).
 # Repositorio: https://github.com/JosebaMuro/suite-iso
 #
 # Parte de la ISO oficial «Ubuntu Server» LTS (sin escritorio). Su sistema va en capas squashfs que se
@@ -12,9 +13,12 @@
 # Así:
 #   · al arrancar se abre el kiosko gráfico: los proyectos a pantalla completa en el propio equipo, sin
 #     escritorio. Hay otra entrada para gráficas problemáticas
-#   · en modo texto (tercera entrada, o al salir del kiosko) queda el menú de la suite con las TUI
+#   · el «inicio normal» (segunda entrada) abre un escritorio ligero para preparar el equipo: wifi, avatares,
+#     modelos de IA, claves… Lo que se cambia se guarda en el propio USB, en la partición «writable» que
+#     casper crea en el sitio libre, y lo usan todas las entradas menos la última («sin los cambios guardados»)
+#   · en modo texto (cuarta entrada, o al salir del kiosko) queda el menú de la suite con las TUI
 #   · las GUI se publican en la red local bajo un único panel (HUD) en http://IP-del-equipo/
-#   · el instalador de Ubuntu Server (última entrada de la suite en el arranque) instala «Ubuntu con la suite», y
+#   · el instalador de Ubuntu Server (entrada «Instalar…» del arranque) instala «Ubuntu con la suite», y
 #     en el primer arranque del sistema instalado un servicio pone lo que depende del equipo y del
 #     usuario: controlador NVIDIA, paquete CUDA y modelos de IA de Herrero (chroot/primer-arranque.sh)
 #
@@ -43,13 +47,20 @@
 #   --sin-oficina       no incluir Oficina (≈1,8 GB menos)
 #   --sin-langgraph     no incluir LangGraph Chat (≈170 MB menos)
 #   --sin-programador   no incluir Programador (CodeForge; ≈150 MB menos y sin compilar llama.cpp)
+#   --sin-mas-proyectos  solo los siete primeros proyectos (≈5 GB menos)
+#   --sin-X             sin uno de los demás. X: dialogo, cientifico, jarvis, mekari, cerebro, studio, facturas,
+#                       veta, visor-catalogo, visita3d, web-book-archiver, agente-bolsa, suite-ofimatica,
+#                       artista, johnny5, esp-flasher, ollama, firmware
+#   --paquetes CARPETA  paquetes de los proyectos sin otra descarga pública (herramientas/paquetes.sh), en vez
+#                       de los de paquetes/
 #   --sin-nvidia        el primer arranque no instala el controlador NVIDIA ni CUDA
 #   --sin-modelos       el primer arranque no descarga los modelos de IA de Herrero
-#   --trabajo CARPETA   carpeta de trabajo (necesita ≈30 GB libres; por defecto ./trabajo-iso)
+#   --trabajo CARPETA   carpeta de trabajo (necesita ≈50 GB libres; por defecto ./trabajo-iso)
 #   --rapido            comprime menos: construye antes, ISO algo mayor
 #
 # Necesita Debian o Ubuntu x86-64 con conexión y: sudo apt install xorriso squashfs-tools curl
 #   y, para compilar el llama-server de Programador: cmake ninja-build g++ libvulkan-dev glslc spirv-headers
+#   y, para Visita 3D y Johnny 5: nodejs (22 o posterior) y npm
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -77,6 +88,10 @@ WITH_LANGGRAPH=1
 WITH_PROGRAMADOR=1
 WITH_NVIDIA=1
 WITH_MODELS=1
+MAS=(ollama dialogo cientifico jarvis mekari cerebro studio facturas veta visor-catalogo visita3d
+     web-book-archiver agente-bolsa suite-ofimatica artista johnny5 esp-flasher firmware)
+SIN=" "
+PAQUETES=""
 WORK="$PWD/trabajo-iso"
 # zstd y no xz: la ISO ocupa un 2 % más, pero se lee bastante más deprisa
 COMP=(-comp zstd -Xcompression-level 19 -b 256K)
@@ -108,11 +123,15 @@ while [[ $# -gt 0 ]]; do
     --sin-oficina) WITH_OFICINA=0 ;;
     --sin-langgraph) WITH_LANGGRAPH=0 ;;
     --sin-programador) WITH_PROGRAMADOR=0 ;;
+    --sin-mas-proyectos) SIN=" ${MAS[*]} " ;;
+    --paquetes) PAQUETES="${2:?falta la carpeta}"; shift ;;
     --sin-nvidia) WITH_NVIDIA=0 ;;
     --sin-modelos) WITH_MODELS=0 ;;
     --trabajo) WORK="${2:?falta la carpeta}"; shift ;;
     --rapido) COMP=(-comp zstd -Xcompression-level 9 -b 256K) ;;
     -h|--help|--ayuda) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --sin-*) [[ " ${MAS[*]} " == *" ${1#--sin-} "* ]] || fallo "opción desconocida: $1 (usa --ayuda)"
+             SIN+="${1#--sin-} " ;;
     *) fallo "opción desconocida: $1 (usa --ayuda)" ;;
   esac
   shift
@@ -130,12 +149,24 @@ DL="$WORK/descargas"
 mkdir -p "$DL"
 
 dl() { curl -fL --retry 3 --retry-delay 5 -o "$2.part" "$1" && mv "$2.part" "$2"; }
-# url_asset REPO PATRÓN: enlace de descarga del fichero de la última release que encaja con PATRÓN
+# url_asset REPO PATRÓN [todas]: enlace de descarga del fichero de la última release que encaja con PATRÓN;
+# con «todas» también mira las preliminares, de la más nueva a la más vieja
 url_asset() {
-  local auth=()
+  local auth=() ruta=/latest
+  [[ -n "${3:-}" ]] && ruta="?per_page=30"
   [[ -n "${GH_TOKEN:-}" ]] && auth=(-H "Authorization: Bearer $GH_TOKEN")
-  curl -fsSL "${auth[@]}" "https://api.github.com/repos/JosebaMuro/$1/releases/latest" \
+  curl -fsSL "${auth[@]}" "https://api.github.com/repos/JosebaMuro/$1/releases$ruta" \
     | grep -o '"browser_download_url": *"[^"]*"' | cut -d'"' -f4 | grep -E "$2" | head -1
+}
+
+# url_python: el CPython 3.12 portable (python-build-standalone); sin acceso a la API, la versión probada
+url_python() {
+  local auth=() u
+  [[ -n "${GH_TOKEN:-}" ]] && auth=(-H "Authorization: Bearer $GH_TOKEN")
+  u="$(curl -fsSL "${auth[@]}" https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest 2>/dev/null \
+      | grep -oE 'https://[^"]*cpython-3\.12\.[0-9]+(\+|%2B)[0-9]+-x86_64-unknown-linux-gnu-install_only\.tar\.gz' \
+      | head -1)" || true
+  echo "${u:-https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.12.15%2B20261009-x86_64-unknown-linux-gnu-install_only.tar.gz}"
 }
 
 # ------------------------------------------------------------------ descargas
@@ -220,6 +251,71 @@ if [[ $WITH_DIRECTOR == 1 && -z "$DIRECTOR_SRC" ]]; then
   tar -xzf "$DL/Rol-master-main.tar.gz" -C "$DIRECTOR_SRC" --strip-components=1
 fi
 
+# los demás proyectos: quedan en $DL/mas con el nombre que espera chroot/mas-proyectos.sh
+con() { [[ "$SIN" != *" $1 "* ]]; }
+algun() { local x; for x in "$@"; do con "$x" && return 0; done; return 1; }
+mkdir -p "$DL/mas"
+asset() {  # asset ID FICHERO REPO PATRÓN [todas]
+  con "$1" || return 0
+  local u; u="$(url_asset "$3" "$4" "${5:-}")" || true
+  [[ -n "$u" ]] || fallo "no encuentro el paquete de Linux de $1 en las releases de $3"
+  paso "$1: ${u##*/} ($(cut -d/ -f8 <<<"$u"))"
+  [[ -f $DL/mas/$2 ]] || dl "$u" "$DL/mas/$2" || fallo "no se pudo descargar $1"
+}
+fuente() {  # fuente ID REPO: el código de su rama main
+  con "$1" || return 0
+  paso "$1: código de $2 (rama main)"
+  [[ -f $DL/mas/$1.tar.gz ]] || dl "$GH/$2/archive/refs/heads/main.tar.gz" "$DL/mas/$1.tar.gz" || fallo "no se pudo descargar $2"
+}
+asset dialogo dialogo.tar.gz Dialogo 'linux-x64\.tar\.gz$'
+asset cerebro cerebro.AppImage Asistente-github-public '\.AppImage$'
+asset web-book-archiver web-book-archiver.deb web-book-archiver '_amd64\.deb$'
+asset agente-bolsa agente-bolsa.deb agente-bolsa 'linux-amd64\.deb$'
+asset suite-ofimatica suite-ofimatica.deb suite-android 'linux-x64\.deb$' todas
+asset artista artista.tar.gz Artista '[Ll]inux.*\.tar\.gz$' todas
+fuente cientifico cient-fico
+fuente studio Prueba
+# estos dos no publican paquete de Linux: se compilan aquí con Node.js
+for id in visita3d johnny5; do
+  con "$id" && [[ ! -f $DL/mas/$id.tar.gz ]] || continue
+  command -v npm >/dev/null || fallo "falta npm para $id: instala Node.js 22 o posterior (o --sin-$id)"
+  paso "$id: compilar su código (rama main)"
+  rm -rf "$DL/$id"; mkdir -p "$DL/$id"
+  dl "$GH/$id/archive/refs/heads/main.tar.gz" "$DL/$id.tar.gz" || fallo "no se pudo descargar $id"
+  tar -xzf "$DL/$id.tar.gz" -C "$DL/$id" --strip-components=1
+  ( cd "$DL/$id" && npm ci --no-audit --no-fund && if [[ $id == johnny5 ]]; then
+      npm run bundle && npx electron-builder --linux dir
+    else npm run build; fi ) > "$WORK/$id.log" 2>&1 || { tail -30 "$WORK/$id.log"; fallo "no se pudo compilar $id"; }
+  if [[ $id == johnny5 ]]; then tar -czf "$DL/mas/$id.tar.gz" -C "$DL/$id/dist" linux-unpacked
+  else tar -czf "$DL/mas/$id.tar.gz" -C "$DL/$id" dist; fi
+  rm -rf "$DL/$id"
+done
+if con firmware; then
+  dl "$GH/flipperZero/archive/refs/heads/main.tar.gz" "$DL/mas/firmware-flipperzero.tar.gz" || fallo "no se pudo descargar flipperZero"
+fi
+if con ollama; then
+  paso "Ollama (última versión)"
+  [[ -f $DL/mas/ollama.tar.zst ]] || dl https://github.com/ollama/ollama/releases/latest/download/ollama-linux-amd64.tar.zst \
+    "$DL/mas/ollama.tar.zst" || fallo "no se pudo descargar Ollama"
+fi
+# los que no tienen otra descarga pública van en la carpeta paquetes/ de este repositorio
+PROPIOS=(jarvis mekari facturas veta visor-catalogo esp-flasher firmware)
+if algun "${PROPIOS[@]}"; then
+  paso "Paquetes de este repositorio"
+  PAQUETES="${PAQUETES:-$HERE/paquetes}"
+  ( cd "$PAQUETES" && sha256sum -c --quiet SHA256SUMS ) || fallo "los paquetes de $PAQUETES están dañados"
+  for id in "${PROPIOS[@]}"; do
+    con "$id" || continue
+    [[ $id == firmware ]] && id="firmware-nexusled"
+    [[ -f $PAQUETES/$id.tar.gz ]] || fallo "falta $id.tar.gz en $PAQUETES"
+    cp "$PAQUETES/$id.tar.gz" "$DL/mas/"
+  done
+fi
+if algun cientifico studio facturas esp-flasher && [[ ! -f $DL/mas/python312.tar.gz ]]; then
+  PY312="$(url_python)"
+  dl "$PY312" "$DL/mas/python312.tar.gz" || fallo "no se pudo descargar el Python portable ($PY312)"
+fi
+
 # ------------------------------------------------------------------ sistema live
 # casper monta en orden las capas que dicen los puntos del nombre; una capa nueva es lo que cambia
 # sobre las anteriores (la parte de arriba de un overlay)
@@ -286,13 +382,7 @@ if [[ $WITH_PROGRAMADOR == 1 ]]; then
 
   paso "Programador: Python portable y dependencias"
   if [[ -z "$PROGRAMADOR_PYTHON" ]]; then
-    auth=()
-    [[ -n "${GH_TOKEN:-}" ]] && auth=(-H "Authorization: Bearer $GH_TOKEN")
-    u="$(curl -fsSL "${auth[@]}" https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest \
-        | grep -oE 'https://[^"]*cpython-3\.12\.[0-9]+(\+|%2B)[0-9]+-x86_64-unknown-linux-gnu-install_only\.tar\.gz' \
-        | head -1)" || true
-    # sin acceso a la API: la versión probada
-    [[ -n "$u" ]] || u="https://github.com/astral-sh/python-build-standalone/releases/download/20261009/cpython-3.12.15%2B20261009-x86_64-unknown-linux-gnu-install_only.tar.gz"
+    u="$(url_python)"
     PROGRAMADOR_PYTHON="$DL/python-standalone-3.12.tar.gz"
     dl "$u" "$PROGRAMADOR_PYTHON" || fallo "no se pudo descargar el Python portable ($u)"
   fi
@@ -411,8 +501,15 @@ if [[ $WITH_JUEGOS == 1 ]]; then poner "$JUEGOS_TAR" "$IN/proyectos/juegos.tar.g
 if [[ $WITH_OFICINA == 1 ]]; then poner "$OFICINA_RUN" "$IN/proyectos/oficina.run"; fi
 if [[ $WITH_LANGGRAPH == 1 ]]; then poner "$LANGGRAPH_RUN" "$IN/proyectos/langgraph.run"; fi
 if [[ $WITH_PROGRAMADOR == 1 ]]; then mv "$WORK/programador" "$IN/proyectos/programador"; fi
+for f in "$DL"/mas/*; do
+  b="$(basename "$f")"; id="${b%%.*}"; id="${id/#firmware-*/firmware}"
+  # «python312» lo usan varios: va si va alguno de ellos
+  if [[ $id == python312 ]] && algun cientifico studio facturas esp-flasher || { [[ $id != python312 ]] && con "$id"; }; then
+    poner "$f" "$IN/proyectos/$b"
+  fi
+done
 cp -r "$HERE/chroot" "$IN/chroot"
-cp -r "$HERE/tui" "$HERE/hud" "$HERE/kiosko" "$HERE/docs" "$IN/"
+cp -r "$HERE/tui" "$HERE/hud" "$HERE/kiosko" "$HERE/escritorio" "$HERE/apps" "$HERE/docs" "$IN/"
 rm -f "$IN"/kiosko/suite-kiosko-{hud,tamano.so}   # se compila dentro, con las bibliotecas de la ISO
 cp "$INSTALADOR" "$IN/instalar-ubuntu.sh"
 printf 'WITH_NVIDIA=%s\nWITH_MODELS=%s\n' "$WITH_NVIDIA" "$WITH_MODELS" > "$IN/suite-iso.conf"
@@ -479,12 +576,16 @@ def entrada(titulo, tecla, extra=""):
     initrd /casper/initrd
 }}
 """
+# «persistent»: casper escribe en la partición «writable» del USB (la crea en el primer arranque) y no en la
+# memoria; si no la hay (CD, Ventoy), sigue en memoria como siempre
 # la primera es la que arranca sola. La compatible no usa el controlador de la grafica sino la pantalla que
 # deja preparada el firmware (simpledrm), que funciona con cualquiera
 s = (s[:m.start()].replace("set timeout=30", "set timeout=8")
-     + entrada("Suite - Ubuntu live (grafico)", "g", " suite.kiosko")
-     + entrada("Suite - Ubuntu live (grafico, modo compatible)", "m", " suite.kiosko nomodeset")
-     + entrada("Suite - Ubuntu live (modo texto)", "t", " suite.texto")
+     + entrada("Suite - Ubuntu live (grafico)", "g", " suite.kiosko persistent")
+     + entrada("Suite - Inicio normal (preparar wifi, avatares, modelos...)", "n", " suite.normal persistent")
+     + entrada("Suite - Ubuntu live (grafico, modo compatible)", "m", " suite.kiosko nomodeset persistent")
+     + entrada("Suite - Ubuntu live (modo texto)", "t", " suite.texto persistent")
+     + entrada("Suite - Ubuntu live (grafico, sin los cambios guardados)", "s", " suite.kiosko")
      + 'menuentry "Instalar Ubuntu con la suite en el disco" --hotkey=i' + s[m.end():])
 f.write_text(s, encoding="utf-8")
 PY

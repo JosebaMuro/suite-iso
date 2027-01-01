@@ -56,7 +56,7 @@ FIN
 xorriso -as mkisofs -quiet -V CIDATA -J -r -o "$TMP/semilla.iso" "$TMP/semilla" 2>/dev/null
 xorriso -osirrox on -indev "$ISO" -extract /casper/vmlinuz "$TMP/vmlinuz" -extract /casper/initrd "$TMP/initrd" \
   >/dev/null 2>&1 || { mal "no se pudo sacar el núcleo de la ISO"; exit 1; }
-truncate -s 60G "$TMP/disco.img"
+truncate -s 80G "$TMP/disco.img"
 # sin KVM todo va entre 5 y 50 veces más lento, y el procesador por defecto de QEMU no le vale a numpy
 if [[ -w /dev/kvm ]]; then KVM=(-enable-kvm -cpu host); else KVM=(-cpu max); nota "- ⚠️ sin KVM: máquina virtual emulada"; fi
 COMUN=("${KVM[@]}" -m 8192 -smp 4 -drive "file=$TMP/disco.img,format=raw,if=virtio,cache=unsafe,discard=unmap"
@@ -89,7 +89,7 @@ bien "el instalador termina y apaga el equipo ($((i / 60)) min, $(du -h "$TMP/di
 nota ""
 nota "## Sistema instalado"
 FWD="hostfwd=tcp:127.0.0.1:18080-:80"
-for p in 8101 8102 8103 8104 8105 8111 8112 8113 8114; do FWD+=",hostfwd=tcp:127.0.0.1:1$p-:$p"; done
+for p in $(jq -r ".apps[].puerto_lan" "$AQUI/../hud/apps.json"); do FWD+=",hostfwd=tcp:127.0.0.1:1$p-:$p"; done
 qemu-system-x86_64 "${COMUN[@]}" -netdev "user,id=n0,$FWD" -serial "file:$OUT/instalado.log" &
 QEMU=$!
 ok=0

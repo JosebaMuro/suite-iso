@@ -9,6 +9,8 @@ escritorio: un compositor pequeño (sway), el HUD para elegir proyecto y el proy
   usuario. Al salir de él queda el menú de la suite, y desde ahí se vuelve con su primer punto.
 - **Desde la consola**: `suite-kiosko`. Si ya estás en un escritorio, se abre dentro de una ventana, útil para
   probarlo.
+- **Para configurar el equipo** (wifi, avatares, modelos, claves, qué proyectos salen…): **Configurar**, abajo. Es la misma
+  ventana del «Inicio normal»: [PREPARAR.md](PREPARAR.md).
 - **Para que no se abra solo**: `sudo suite-kiosko arranque no` (y `si` para volver a lo de antes).
 
 ## Manejarlo
@@ -55,7 +57,8 @@ derecha se cambia, y se ve al momento. Escape o «Listo» para terminar; «Quita
 - **Al volver de un proyecto**, **un proyecto cada vez**, **escala** y **giro** de la pantalla.
 - **Cada proyecto**: su puesto en la lista, y si se ve o se oculta.
 
-Se guarda en `~/.config/suite-kiosko/hud.conf`. En la sesión live se pierde al apagar, como todo lo demás. Desde una
+Se guarda en `~/.config/suite-kiosko/hud.conf`. En la sesión live se queda en el USB si se
+guardan los cambios ([PREPARAR.md](PREPARAR.md)). Desde una
 terminal se hace lo mismo con `suite-kiosko ajustar CLAVE VALOR`, también el título:
 `suite-kiosko ajustar titulo "Mi casa"`.
 
@@ -88,7 +91,7 @@ Un fichero `.json` en `/etc/suite/kiosko.d/` o `~/.config/suite-kiosko/apps.d/`:
 ```
 
 ```json
-{"id": "jarvis", "nombre": "JARVIS", "puerto_local": 5173, "orden": "/opt/jarvis/servidor.sh", "tui": "/opt/jarvis/consola.sh"}
+{"id": "diario", "nombre": "Diario", "puerto_local": 5173, "orden": "/opt/diario/servidor.sh", "tui": "/opt/diario/consola.sh"}
 ```
 
 | Campo | |
@@ -104,7 +107,8 @@ Un fichero `.json` en `/etc/suite/kiosko.d/` o `~/.config/suite-kiosko/apps.d/`:
 | `mantener_servidor` | `true`: su servidor no se para al cerrarlo |
 | `oculta` | `true`: no sale |
 
-El kiosko ya trae fichas de Prueba, Diálogo, Johnny 5, Científico y Artista, que salen si están instalados.
+Fuera de la ISO, el kiosko trae fichas de Studio IA Local, Diálogo, Johnny 5, Científico y Artista, que salen si están
+instalados por su cuenta.
 
 ## En otro Linux
 

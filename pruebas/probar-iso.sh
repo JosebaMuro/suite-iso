@@ -57,7 +57,7 @@ xorriso -osirrox on -indev "$ISO" -extract /casper/vmlinuz "$TMP/vmlinuz" -extra
 # sin KVM todo va entre 5 y 50 veces más lento, y el procesador por defecto de QEMU no le vale a numpy
 if [[ -w /dev/kvm ]]; then KVM=(-enable-kvm -cpu host); else KVM=(-cpu max); nota "- ⚠️ sin KVM: máquina virtual emulada"; fi
 FWD="hostfwd=tcp:127.0.0.1:18080-:80"
-for p in 8101 8102 8103 8104 8105 8111 8112 8113 8114; do FWD+=",hostfwd=tcp:127.0.0.1:1$p-:$p"; done
+for p in $(jq -r ".apps[].puerto_lan" "$AQUI/../hud/apps.json"); do FWD+=",hostfwd=tcp:127.0.0.1:1$p-:$p"; done
 qemu-system-x86_64 "${KVM[@]}" -m 8192 -smp 4 -cdrom "$ISO" \
   -kernel "$TMP/vmlinuz" -initrd "$TMP/initrd" \
   -append "layerfs-path=ubuntu-server-minimal.ubuntu-server.suite.live.squashfs username=suite hostname=suite console-setup/layoutcode=es suite.texto suite.prueba console=ttyS0,115200 console=tty0" \
@@ -75,6 +75,10 @@ fi
 sleep 20
 captura 01-menu
 
+CON_TUI="infinito avatares freellmapi oficina programador herrero director langgraph"
+comprobar_web() {  # comprobar_web ID URL: que el panel pueda enseñarla en una pestaña
+  if curl -sS -m 10 -D - -o /dev/null "$2" | grep -qiE "^x-frame-options|frame-ancestors 'none'"; then mal "$1: no deja que el panel la muestre"; fi
+}
 nota ""
 nota "## Panel de la red local (HUD)"
 curl -fsS -m 10 http://127.0.0.1:18080/api/apps > "$OUT/apps.json" 2>/dev/null \
@@ -94,16 +98,27 @@ for id in $(python3 -c "import json;print(' '.join(a['id'] for a in json.load(op
   [[ $tipo == x ]] && url="http://127.0.0.1:1$puerto/vnc.html"
   if esperar_url "$url" 240; then
     bien "$id ($tipo): arranca y se ve por el puerto $puerto"
+    [[ $tipo == web ]] && comprobar_web "$id" "$url"
   else
     mal "$id ($tipo): arranca pero no responde en el puerto $puerto"
     curl -fsS -m 10 "http://127.0.0.1:18080/api/registro/$id" > "$OUT/registro-$id.json" 2>/dev/null
   fi
+  # las que no tienen TUI que probar después se paran ya: todas a la vez no caben en la memoria
+  [[ " $CON_TUI " == *" $id "* ]] || curl -fsS -m 60 -o /dev/null -X POST "http://127.0.0.1:18080/api/apps/$id/parar"
 done
+# que no falte ninguna de las que tiene que traer la ISO
+python3 - "$AQUI/../hud/apps.json" "$OUT/apps.json" <<'PY' && bien "están todos los proyectos" || mal "faltan proyectos en la ISO"
+import json, sys
+todas, hay = (json.load(open(f)) for f in sys.argv[1:])
+faltan = {a["id"] for a in todas["apps"]} - {a["id"] for a in hay}
+print("faltan:", *sorted(faltan)) if faltan else None
+sys.exit(bool(faltan))
+PY
 curl -fsS -m 10 http://127.0.0.1:18080/api/apps > "$OUT/apps-arrancadas.json" 2>/dev/null || true
 
 nota ""
 nota "## TUI desde el menú de la consola"
-# orden del menú: kiosko herrero director infinito avatares freellmapi juegos oficina langgraph programador
+# orden del menú: kiosko escritorio herrero director infinito avatares freellmapi juegos oficina langgraph programador
 abrir() {  # abrir POSICION NOMBRE ESPERA SALIDA...
   local pos=$1 nombre=$2 espera=$3; shift 3
   tecla home
@@ -115,13 +130,13 @@ abrir() {  # abrir POSICION NOMBRE ESPERA SALIDA...
   sleep 5
   captura "tui-$nombre-salida"   # de vuelta en el menú
 }
-abrir 1 herrero 25 ctrl-c
-abrir 2 director 25 ctrl-q
-abrir 5 freellmapi 25 ctrl-q
-abrir 7 oficina 60 ctrl-q
-abrir 8 langgraph 30 ctrl-q
-abrir 9 programador 30 ctrl-q
-abrir 3 infinito 20 ctrl-c
+abrir 2 herrero 25 ctrl-c
+abrir 3 director 25 ctrl-q
+abrir 6 freellmapi 25 ctrl-q
+abrir 8 oficina 60 ctrl-q
+abrir 9 langgraph 30 ctrl-q
+abrir 10 programador 30 ctrl-q
+abrir 4 infinito 20 ctrl-c
 captura 02-menu-final
 nota "- capturas de cada TUI en los artefactos (tui-*.png)"
 
@@ -194,7 +209,7 @@ sys.exit(all(sum(im.getpixel((x, im.height - 6))) < 6 for x in range(im.width //
   captura kiosko-98-final
   # Salir: del último proyecto se baja a las acciones del sistema y se confirma con una segunda pulsación
   tecla end down
-  for _ in 1 2 3 4; do tecla right; done
+  for _ in 1 2 3 4 5; do tecla right; done
   tecla ret ret
   sleep 15
   captura kiosko-99-salida

@@ -42,7 +42,7 @@ Before=getty@tty1.service suite-hud.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/usermod -aG video,render,audio,netdev $U
+ExecStart=/usr/sbin/usermod -aG video,render,audio,netdev,dialout $U
 
 [Install]
 WantedBy=multi-user.target

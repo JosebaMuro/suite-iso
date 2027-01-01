@@ -15,7 +15,8 @@
 #   /tmp/suite-iso/proyectos/oficina.run      Nexus-Office-V-linux-x86_64.run (opcional)
 #   /tmp/suite-iso/proyectos/langgraph.run    LangGraph-Chat_V_amd64.run (opcional)
 #   /tmp/suite-iso/proyectos/programador/     CodeForge ya preparado por construir-iso.sh (opcional)
-#   /tmp/suite-iso/tui/ hud/ kiosko/ docs/ chroot/    lo de este repositorio
+#   /tmp/suite-iso/proyectos/…                los demás proyectos: ver chroot/mas-proyectos.sh (todos opcionales)
+#   /tmp/suite-iso/tui/ hud/ kiosko/ escritorio/ apps/ docs/ chroot/    lo de este repositorio
 #   /tmp/suite-iso/instalar-ubuntu.sh, suite-iso.conf
 set -euo pipefail
 export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
@@ -57,6 +58,13 @@ paquetes=(
   xvfb xauth x11vnc novnc websockify openbox x11-xserver-utils xdotool nginx-light
   # kiosko: compositor mínimo, terminal para el modo texto, teclado en pantalla, brillo y ventana web (WebKitGTK)
   sway swaybg xwayland foot wvkbd brightnessctl python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+  # «Inicio normal»: un escritorio Xfce con lo justo para preparar el equipo
+  xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-legacy xinit xfce4-session xfwm4 xfce4-panel
+  xfdesktop4 xfce4-settings xfce4-terminal xfce4-notifyd xfce4-power-manager xfce4-pulseaudio-plugin thunar
+  thunar-volman gvfs gvfs-backends network-manager-applet nm-connection-editor mate-polkit mousepad
+  pavucontrol epiphany-browser ristretto xarchiver elementary-xfce-icon-theme greybird-gtk-theme
+  # lo que piden los demás proyectos (mas-proyectos.sh)
+  tesseract-ocr tesseract-ocr-spa espeak-ng libnss3 libxss1 libxtst6 libxft2 libasound2t64 zstd
 )
 apt-get install -y -qq --no-install-recommends "${paquetes[@]}" >/dev/null
 # Broadcom BCM43xx (controlador wl): se compila para el núcleo de la ISO (sus cabeceras ya vienen); si
@@ -269,6 +277,8 @@ WRAP
   chmod 755 /usr/local/bin/programador
 fi
 
+bash "$IN/chroot/mas-proyectos.sh"
+
 paso "Comprobar las bibliotecas de los ejecutables"
 falta=0
 # solo los bundles de Flutter: Infinito es estático y Oficina y Juegos traen su propio Python
@@ -371,6 +381,19 @@ for t in sway foot Xwayland; do command -v "$t" >/dev/null || falla "falta $t pa
 # la interfaz gráfica es lo que se abre al entrar, en live y en el sistema instalado
 touch /etc/suite/kiosko-al-arrancar
 
+paso "Escritorio del «Inicio normal» en $SUITE/escritorio"
+rm -rf "${SUITE:?}/escritorio"
+cp -r "$IN/escritorio" "$SUITE/escritorio"
+chmod 755 "$SUITE"/escritorio/{suite-escritorio,suite-abrir,preparar.py}
+ln -sf "$SUITE/escritorio/suite-escritorio" "$SUITE/escritorio/suite-abrir" /usr/local/bin/
+ln -sf "$SUITE/escritorio/preparar.py" /usr/local/bin/suite-preparar
+mkdir -p /etc/suite/escritorio
+cp -r "$SUITE/escritorio/config/." /etc/suite/escritorio/
+python3 "$SUITE/escritorio/accesos.py"
+gtk-update-icon-cache -q -f /usr/share/icons/hicolor 2>/dev/null || true
+PYTHONPATH="$SUITE/kiosko" python3 -m py_compile "$SUITE/escritorio/preparar.py" || falla "el asistente no compila"
+for t in startx xfce4-session suite-abrir; do command -v "$t" >/dev/null || falla "falta $t para el escritorio"; done
+
 paso "Documentación en $SUITE/docs"
 rm -rf "${SUITE:?}/docs"
 cp -r "$IN/docs" "$SUITE/docs"
@@ -383,6 +406,7 @@ cat > /etc/motd <<'MOTD'
   ─────────────────────────────
   suite            menú con las TUI de todos los proyectos, la red y el panel
   suite-wifi       conectarse a una wifi (o nmtui)
+  suite-escritorio un escritorio para preparar el equipo (wifi, avatares, modelos, claves)
   suite-kiosko     los proyectos a pantalla completa en este equipo (kiosko gráfico)
   suite-hud        estado del panel de la red local (las GUI en http://IP-de-este-equipo/)
   Documentación:   /opt/suite/docs   (wifi: /opt/suite/docs/WIFI.md)

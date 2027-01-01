@@ -2,7 +2,7 @@ name: ISO de Ubuntu con la suite
 
 # Construye la ISO live de Ubuntu Server en modo texto con la suite ya instalada (README.md): Herrero,
 # Director de rol, 9000 tokens con FreeLLMAPI y el editor de avatares, Juegos Reunidos, Oficina,
-# LangGraph Chat y Programador (CodeForge), cada uno con su TUI, y las GUI en el panel de la red local.
+# LangGraph Chat, Programador (CodeForge) y los demas proyectos (chroot/mas-proyectos.sh), y las GUI en el panel de la red local.
 # Despues la arranca en una maquina virtual y prueba el panel, las apps, las TUI y el kiosko
 # (pruebas/probar-iso.sh), y la instala en un disco virtual y arranca el resultado (pruebas/probar-instalacion.sh).
 #
@@ -19,6 +19,9 @@ on:
       - tui/**
       - hud/**
       - kiosko/**
+      - escritorio/**
+      - apps/**
+      - paquetes/**
       - director-tui/**
       - docs/**
       - pruebas/**
@@ -63,11 +66,14 @@ jobs:
             /opt/microsoft /opt/google /usr/local/julia* /opt/az /usr/share/miniconda
           sudo docker image prune -af >/dev/null 2>&1 || true
           df -h /
+      - uses: actions/setup-node@v4   # Visita 3D y Johnny 5 se compilan aquí
+        with:
+          node-version: 24
       - name: Herramientas
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xorriso squashfs-tools unzip python3-pip cmake ninja-build g++ libvulkan-dev \
-            glslc spirv-headers qemu-system-x86 ovmf socat python3-pil
+            glslc spirv-headers qemu-system-x86 qemu-utils jq ovmf socat python3-pil
           # KVM para la maquina virtual de la prueba
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
             | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
@@ -93,6 +99,25 @@ jobs:
             -q '.assets[] | select(.name == "juegos-linux.tar.gz") | .updated_at[0:10]' > juegos-fecha.txt
           gh api repos/JosebaMuro/Programador/contents/pyproject.toml -H "Accept: application/vnd.github.raw" \
             | sed -n 's/^version = "\(.*\)"/\1/p' > programador-version.txt
+          # los demás: nombre y última versión publicada (o fecha de su código)
+          ult() { gh api "repos/JosebaMuro/$1/releases?per_page=1" -q '.[0].tag_name'; }
+          cod() { gh api "repos/JosebaMuro/$1/commits/main" -q '"código del " + .commit.committer.date[0:10]'; }
+          {
+            echo "- Cerebro local $(ult Asistente-github-public)"
+            echo "- Artista $(ult Artista)"
+            echo "- Suite de oficina $(ult suite-android)"
+            echo "- Agente de bolsa $(ult agente-bolsa)"
+            echo "- Web Book Archiver $(ult web-book-archiver)"
+            echo "- Diálogo $(ult Dialogo)"
+            echo "- Johnny 5 ($(cod johnny5))"
+            echo "- Científico ($(cod cient-fico))"
+            echo "- Studio IA Local ($(cod Prueba))"
+            echo "- Visita 3D ($(cod visita3d))"
+            echo "- Jarvis, MEKARI · Oficina IA, Facturas IA, Grabador M5StickC, Veta y Visor de Catálogo"
+            echo "- Ollama, para los modelos locales de todos ellos"
+            echo "- El firmware de nexusled y Flipper Zero, en /opt/suite/firmware"
+          } > mas-versiones.txt
+          cat mas-versiones.txt
           echo "Ubuntu $(cat ubuntu-version.txt) · Efesto $(cat herrero-version.txt) · Director de rol linux-latest del $(cat director-fecha.txt)"
           echo "9000 tokens $(cat infinito-version.txt) · Oficina $(cat oficina-version.txt) · Juegos linux-latest del $(cat juegos-fecha.txt) · LangGraph Chat $(cat langgraph-version.txt) · Programador $(cat programador-version.txt)"
       - name: Construir la ISO
@@ -103,7 +128,7 @@ jobs:
           v="$(cat ubuntu-version.txt)"
           opts=(--version "$v" --trabajo "$RUNNER_TEMP/trabajo-iso" --salida "$PWD/ubuntu-$v-suite-amd64.iso")
           [[ "${{ inputs.director }}" == false ]] && opts+=(--sin-director)
-          sudo --preserve-env=GH_TOKEN ./construir-iso.sh "${opts[@]}"
+          sudo --preserve-env=GH_TOKEN env "PATH=$PATH" ./construir-iso.sh "${opts[@]}"
           sudo chown "$USER:" ubuntu-*-suite-amd64.iso*
           ls -l ubuntu-*-suite-amd64.iso*
           # la carpeta de trabajo ya no hace falta: deja sitio para la maquina virtual
@@ -122,6 +147,12 @@ jobs:
           iso=$(ls ubuntu-*-suite-amd64.iso)
           pruebas/probar-grafico.sh "$iso" prueba/grafico
           cat prueba/grafico/informe.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Comprobar el inicio normal y que los cambios se guardan en el USB
+        if: ${{ !cancelled() && steps.construir.outcome == 'success' }}
+        run: |
+          iso=$(ls ubuntu-*-suite-amd64.iso)
+          pruebas/probar-normal.sh "$iso" prueba/normal
+          cat prueba/normal/informe.md >> "$GITHUB_STEP_SUMMARY"
       - name: Instalarla en un disco virtual y arrancar el sistema instalado
         if: ${{ !cancelled() && steps.construir.outcome == 'success' }}
         run: |
@@ -171,7 +202,9 @@ jobs:
           también en la sesión live. Al arrancar se abre la interfaz gráfica (kiosko): los proyectos a
           pantalla completa, con un HUD que se personaliza desde la pantalla. Las GUI también se ven desde cualquier equipo de la red en un único panel: http://IP-del-equipo/
           Si la pantalla se queda en negro, elige «modo compatible» en el arranque. En «modo texto» está el menú con las TUI.
-          La última entrada de la suite instala Ubuntu con la suite en el disco.
+          «Inicio normal» abre un escritorio para preparar el equipo: wifi, avatares, modelos de IA, claves, qué sale en el kiosko…
+          Los cambios se guardan en el propio USB (sin cifrar) si se graba con balenaEtcher, dd o Rufus en modo imagen DD; con Ventoy no.
+          La entrada «Instalar Ubuntu con la suite» la pone en el disco.
 
           Incluye:
           - Efesto (antes Herrero) $(cat herrero-version.txt)
@@ -181,15 +214,16 @@ jobs:
           - Oficina (Agente IA / Nexus-Office) $(cat oficina-version.txt)
           - LangGraph Chat $(cat langgraph-version.txt)
           - Programador (CodeForge) $(cat programador-version.txt)
+          $(cat mas-versiones.txt)
           - Firmware para casi cualquier tarjeta wifi (Intel, Realtek, MediaTek, Atheros, Broadcom…)
 
-          Ocupa $tam: hace falta un USB de 16 GB.
+          Ocupa $tam: hace falta un USB de 32 GB para tener sitio donde guardar cambios y modelos (de 16 GB si no).
 
           Descarga todas las partes y únelas:
           - Linux/macOS: \`cat $iso.parte* > $iso\`
           - Windows (cmd): \`copy /b $partes $iso\`
 
-          Comprueba la ISO con \`sha256sum -c $iso.sha256\` y grábala en un USB (balenaEtcher, Ventoy o dd).
+          Comprueba la ISO con \`sha256sum -c $iso.sha256\` y grábala en un USB (balenaEtcher, Rufus en modo imagen DD o dd).
           Cómo conectarse a la wifi: docs/WIFI.md (también en el menú, «Documentación»).
           Más detalles en el README del repositorio."
           if gh release view "$RELEASE" >/dev/null 2>&1; then

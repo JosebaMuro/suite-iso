@@ -41,6 +41,7 @@ while true; do
   ip="$(ips)"
   opts=()
   hay suite-kiosko && opts+=(kiosko "Kiosko gráfico · los proyectos a pantalla completa")
+  hay suite-escritorio && opts+=(escritorio "Escritorio · preparar wifi, avatares, modelos, claves…")
   hay herrero-tui && opts+=(herrero "Efesto · oficina técnica de estructuras metálicas")
   hay director-tui && opts+=(director "Director de rol · partidas de rol con IA")
   hay infinito && opts+=(infinito "9000 tokens · chat de IA gratis (Infinito)")
@@ -50,6 +51,10 @@ while true; do
   hay oficina-tui && opts+=(oficina "Oficina · Agente IA (Nexus-Office)")
   hay langgraph-tui && opts+=(langgraph "LangGraph Chat · agente LangGraph")
   hay programador-tui && opts+=(programador "Programador · CodeForge")
+  hay cientifico && opts+=(cientifico "Científico · agente experto en ciencia")
+  hay cerebro && opts+=(cerebro "Cerebro local · asistente con memoria")
+  hay facturas && opts+=(facturas "Facturas IA · leer las de ~/Facturas/entrada")
+  hay esp-flasher && opts+=(grabador "Grabador M5StickC · aparatos conectados por USB")
   opts+=(panel "Panel de la red local (HUD) con las GUI")
   opts+=(wifi "Red y wifi")
   opts+=(ayuda "Documentación")
@@ -59,6 +64,7 @@ while true; do
        25 78 16 "${opts[@]}" 3>&1 1>&2 2>&3) || { clear; exit 0; }
   case "$op" in
     kiosko) ejecutar suite-kiosko ;;
+    escritorio) ejecutar suite-escritorio ;;
     herrero) ejecutar herrero-tui ;;
     director) ejecutar director-tui ;;
     infinito) ejecutar infinito tui ;;
@@ -76,6 +82,13 @@ while true; do
     oficina) ejecutar oficina-tui ;;
     langgraph) ejecutar langgraph-tui ;;
     programador) ejecutar programador-tui ;;
+    cientifico) ejecutar cientifico ;;
+    cerebro)
+      clear; echo "Arrancando Cerebro local…"
+      sudo suite-hud arrancar cerebro && python3 /opt/suite/hud/hud.py --esperar cerebro 120
+      ejecutar cerebro tui ;;
+    facturas) clear; facturas procesar; pausa ;;
+    grabador) clear; esp-flasher --cli --list; pausa ;;
     panel) panel ;;
     wifi) ejecutar suite-wifi ;;
     ayuda)

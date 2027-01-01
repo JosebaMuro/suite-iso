@@ -1,16 +1,15 @@
 {
-  "_comentario": "Otros proyectos que no van en la ISO: salen en el kiosko solo si están instalados.",
+  "_comentario": "Proyectos instalados por su cuenta, fuera de /opt/suite (en otro Linux): salen solo si están. Los de la ISO son los de hud/apps.json.",
   "apps": [
-    {"id": "prueba", "nombre": "Prueba", "desc": "Studio IA Local: varios agentes con Ollama",
+    {"id": "prueba", "nombre": "Studio IA Local", "desc": "Varios agentes con Ollama, como servicio",
      "tipo": "web", "puerto_local": 8765, "requiere": "/etc/systemd/system/suite-prueba.service"},
-    {"id": "dialogo", "nombre": "Diálogo", "desc": "Dos agentes de IA que conversan y aprenden uno del otro",
-     "tipo": "web", "puerto_local": 4000, "orden": ["{requiere}", "-sin-navegador"],
-     "requiere": ["~/.local/bin/dialogo", "/opt/suite/dialogo/dialogo", "dialogo"]},
-    {"id": "johnny5", "nombre": "Johnny 5", "desc": "Chat con un robot curioso",
-     "orden": ["{requiere}"], "requiere": ["/opt/suite/johnny5/*.AppImage", "~/Aplicaciones/Johnny5-*.AppImage", "~/Descargas/Johnny5-*.AppImage"]},
-    {"id": "cientifico", "nombre": "Científico", "desc": "Agente experto en ciencia: busca, lee y razona paso a paso",
-     "orden": ["{requiere}", "app"], "requiere": "cientifico"},
-    {"id": "artista", "nombre": "Artista", "desc": "Generador de imágenes en tu equipo, con avatares",
+    {"id": "mi-dialogo", "nombre": "Diálogo", "desc": "Dos agentes de IA que conversan y aprenden uno del otro",
+     "tipo": "web", "puerto_local": 4000, "orden": ["{requiere}", "-sin-navegador"], "requiere": "~/.local/bin/dialogo"},
+    {"id": "mi-johnny5", "nombre": "Johnny 5", "desc": "Chat con un robot curioso",
+     "orden": ["{requiere}"], "requiere": ["~/Aplicaciones/Johnny5-*.AppImage", "~/Descargas/Johnny5-*.AppImage"]},
+    {"id": "mi-cientifico", "nombre": "Científico", "desc": "Agente experto en ciencia: busca, lee y razona paso a paso",
+     "orden": ["{requiere}", "app"], "requiere": "~/.local/bin/cientifico"},
+    {"id": "mi-artista", "nombre": "Artista", "desc": "Generador de imágenes en tu equipo, con avatares",
      "orden": ["{requiere}"], "requiere": ["/opt/artista/bin/Artista", "~/Aplicaciones/Artista*.AppImage"]}
   ]
 }

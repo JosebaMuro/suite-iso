@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# suite-escritorio: el «Inicio normal», un escritorio ligero (Xfce) para preparar el equipo.
+#   suite-escritorio          lo abre desde la consola
+#   suite-escritorio kiosko   desde el escritorio: lo cierra y abre el kiosko
+AQUI="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+REG="${XDG_STATE_HOME:-$HOME/.local/state}/suite-escritorio.log"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$EUID}"
+MARCA="$XDG_RUNTIME_DIR/suite-abrir-kiosko"
+
+case "${1:-}" in
+  kiosko)
+    touch "$MARCA"
+    exec xfce4-session-logout --logout --fast ;;
+  _sesion)   # lo que corre dentro de X
+    export XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_TYPE=x11 XDG_MENU_PREFIX=xfce- DESKTOP_SESSION=xfce
+    export XDG_CONFIG_DIRS="/etc/suite/escritorio:/etc/xdg"
+    compgen -G '/dev/dri/renderD*' >/dev/null || export LIBGL_ALWAYS_SOFTWARE=1
+    # xfconfd y los demás servicios los arranca dbus: que vean los ajustes de /etc/suite/escritorio
+    dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_CONFIG_DIRS XDG_MENU_PREFIX >/dev/null 2>&1
+    # el teclado elegido en «Preparar el equipo» es el mismo que usa el kiosko
+    t="$(sed -n 's/^teclado *= *\([a-z,]\{2,\}\)$/\1/p' "${XDG_CONFIG_HOME:-$HOME/.config}/suite-kiosko/hud.conf" 2>/dev/null)"
+    [[ -n "$t" ]] && setxkbmap "$t"
+    exec xfce4-session ;;
+  "") ;;
+  *) sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+
+[[ $EUID -ne 0 ]] || { echo "Ábrelo con tu usuario, no como root." >&2; exit 1; }
+[[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || { echo "Ya hay una sesión gráfica abierta." >&2; exit 1; }
+vt="$(tty)"; vt="${vt#/dev/tty}"
+[[ "$vt" =~ ^[0-9]+$ ]] || { echo "Ábrelo desde la consola del equipo (Ctrl+Alt+F2)." >&2; exit 1; }
+mkdir -p "${REG%/*}"
+rm -f "$MARCA"
+# el controlador de la gráfica puede tardar unos segundos en aparecer tras arrancar
+for _ in $(seq 20); do compgen -G '/dev/dri/card*' >/dev/null && break; sleep 0.5; done
+inicio=$SECONDS
+startx "$AQUI/suite-escritorio" _sesion -- "vt$vt" -keeptty -nolisten tcp > "$REG" 2>&1
+r=$?
+clear
+if [[ -e "$MARCA" ]]; then
+  rm -f "$MARCA"
+  exec suite-kiosko
+fi
+if [[ $r -ne 0 && $((SECONDS - inicio)) -lt 15 ]]; then
+  echo "El escritorio no se ha podido abrir. Últimos mensajes:" >&2
+  grep -E '\(EE\)|rror' "$REG" | tail -n 8 >&2
+  exit 1
+fi
+exit 0
