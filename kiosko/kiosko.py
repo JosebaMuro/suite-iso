@@ -195,7 +195,7 @@ def del_sistema() -> list[dict]:
             except (configparser.Error, KeyError, UnicodeDecodeError):
                 continue
             id_ = re.sub(r"[^A-Za-z0-9_-]", "-", Path(f).stem)[:40]
-            if id_ in vistos or e.get("type") != "Application" or "true" in (e.get("nodisplay"), e.get("hidden")):
+            if id_ in vistos or id_.startswith("suite-") or e.get("type") != "Application" or "true" in (e.get("nodisplay"), e.get("hidden")):
                 continue
             if e.get("tryexec") and not shutil.which(e["tryexec"]):
                 continue
@@ -577,6 +577,8 @@ class Kiosko:
         if self.personalizando:
             return [("listo", "Listo", 0), ("restablecer", "Quitar los cambios", 1)]
         s = [("personalizar", "Personalizar", 0)]
+        if shutil.which("suite-preparar"):
+            s.append(("configurar", "Configurar", 0))
         if shutil.which("suite-wifi") or shutil.which("nmtui"):
             s.append(("wifi", "Red y wifi", 0))
         s.append(("terminal", "Terminal", 0))
@@ -743,6 +745,7 @@ class Kiosko:
     def ficha(self, id_: str) -> dict:
         extra = {
             "wifi": {"nombre": "Red y wifi", "tui": ["suite-wifi"] if shutil.which("suite-wifi") else ["nmtui"]},
+            "configurar": {"nombre": "Preparar el equipo", "orden": ["suite-preparar"], "modos": ["gui"]},
             "terminal": {"nombre": "Terminal", "tui": [os.environ.get("SHELL") or "/bin/bash", "-l"]},
         }
         for a in self.catalogo:
@@ -1008,7 +1011,7 @@ class Kiosko:
             self.pinta()
         elif que == "restablecer":
             self.guarda_ajustes(None)
-        elif que in ("wifi", "terminal"):
+        elif que in ("configurar", "wifi", "terminal"):
             self.abre(que)
         elif que == "teclado":
             if subprocess.run(["pkill", "-x", "-u", str(os.getuid()), "wvkbd-mobintl"], capture_output=True).returncode:
