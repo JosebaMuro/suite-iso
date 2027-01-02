@@ -5,6 +5,7 @@
 # Los puertos son los de hud/apps.json.
 set -euo pipefail
 export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin   # construir-iso.sh entra sin /usr/local/bin
 IN=/tmp/suite-iso
 P=$IN/proyectos
 SUITE=/opt/suite

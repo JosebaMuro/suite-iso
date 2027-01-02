@@ -20,6 +20,7 @@
 #   /tmp/suite-iso/instalar-ubuntu.sh, suite-iso.conf
 set -euo pipefail
 export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin   # construir-iso.sh entra sin /usr/local/bin
 IN=/tmp/suite-iso
 SUITE=/opt/suite
 
