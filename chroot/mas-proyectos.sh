@@ -213,7 +213,11 @@ if [[ -f $P/johnny5.tar.gz ]]; then
   # el aislamiento de Chromium necesita este ayudante con permisos de root
   chmod 4755 "$SUITE/johnny5/chrome-sandbox"
   bibliotecas "$SUITE/johnny5" "$SUITE/johnny5/johnny5"
-  orden johnny5 <<<'exec /opt/suite/johnny5/johnny5 "$@"'
+  orden johnny5 <<'W'
+# Siempre con ese ayudante: en la sesión live Ubuntu no carga sus perfiles de AppArmor, crear un espacio de
+# nombres de usuario da EACCES y Chromium se cierra (credentials.cc) en vez de pasar al ayudante por su cuenta
+exec /opt/suite/johnny5/johnny5 --disable-namespace-sandbox "$@"
+W
 fi
 if [[ -f $P/esp-flasher.tar.gz ]]; then
   # del código y no de su .deb: el 1.0.0 publicado se cierra al abrirlo («attempted relative import»)
